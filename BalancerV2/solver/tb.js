@@ -530,8 +530,8 @@
     return w;
   };
   // Best move for each number of changes (0 to 4), at most two blade-bolt stacks and two wheel
-  // positions, or the hub ends with one stack. Hub ends join only once a weight is entered on one, since
-  // an empty entry may just mean nobody looked, and they are never left empty. Unknown effects are charged, so a first move is short. Grams carry a small cost.
+  // positions, or the hub ends with one stack. A hub end always carries one of the
+  // three weights (operator), so zero there means not entered and that end gets no move. Unknown effects are charged, so a first move is short. Grams carry a small cost.
   TL.ladder = function (fit, on, use) {
     const old = new Set(TL.check(on)), [vr, vi, ar, ai] = fit.x, P = fit.P, L = TL.limit;
     const ok = u => TL.check(on.map((g, i) => g + u[i])).every(w => old.has(w));
@@ -542,7 +542,7 @@
     const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
     if (use.bolt) for (let i = 0; i < 4; i++) amounts[i].forEach(d => { stacks.push([[12 + i, d]]); for (let j = i + 1; j < 4; j++) amounts[j].forEach(e => stacks.push([[12 + i, d], [12 + j, e]])); });
     if (use.hub && (on[16] || on[17])) {
-      const h = [16, 17].map(i => [0].concat(TL.hubSizes.filter(z => z !== on[i]).map(z => z - on[i]))), one = stacks.filter(q => q.length < 2);
+      const h = [16, 17].map(i => [0].concat(on[i] ? TL.hubSizes.filter(z => z !== on[i]).map(z => z - on[i]) : [])), one = stacks.filter(q => q.length < 2);
       h[0].forEach(a => h[1].forEach(b => { if (a || b) one.forEach(q => stacks.push(q.concat(a ? [[16, a]] : [], b ? [[17, b]] : []))); }));
     }
     const dir = TL.stations.map(s => [Math.cos(s.angle * D2R), -Math.sin(s.angle * D2R)]), half = x => Math.round(x * 2) / 2, clip = (x, i) => Math.max(-Math.max(0, on[i]), Math.min(Math.max(0, TL.maxPer - on[i]), half(x)));

@@ -297,5 +297,5 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
 - Blade bolt angles confirmed by the operator for both blades: head 350 and nut 10 on blade 1
   (TARGET), head 170 and nut 190 on blade 2.
 - Operator, 2026-12-24: blade bolt ends 0.25 IPS per gram, 5 g minimum, 16 g maximum. Hub ends take a
-  small (15 g), medium (20 g) or large (25 g) weight, about 0.25 IPS per 5 g change. The radii above
+  small (15 g), medium (20 g) or large (25 g) weight, never none, about 0.25 IPS per 5 g change. The radii above
   would give the hub ends about a third of the blade bolts per gram rather than a fifth; unresolved.

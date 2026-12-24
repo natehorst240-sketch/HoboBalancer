@@ -128,6 +128,7 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
   ok(TL.ladder(f, z, { wheel: true, bolt: true, hub: true }).filter(Boolean).every(q => q.move.length === 18 && !q.move[16] && !q.move[17]), 'hub ends stay out until a weight is entered');
   { const on = TL.zero(); on[16] = 15; on[17] = 20; const g = TL.fit([{ baseline: true, level: 0.5, phase: 105, move: z }]), t0 = Date.now(), all = TL.ladder(g, on, { wheel: true, bolt: true, hub: true }).filter(Boolean), ms = Date.now() - t0, only = TL.ladder(g, on, { hub: true }).filter(Boolean);
     ok(only.length > 1 && only.every(q => [16, 17].every(i => TL.hubSizes.includes(on[i] + q.move[i])) && q.move.slice(0, 16).every(x => !x)), 'hub moves swap between the three sizes');
+    { const o1 = TL.zero(); o1[16] = 15; ok(TL.ladder(g, o1, { wheel: true, bolt: true, hub: true }).filter(Boolean).every(q => !q.move[17]), 'no move on a hub end that was not entered'); }
     ok(all.every((q, n) => !only[n] || q.cost <= only[n].cost + 1e-12), 'every option together is never worse'); ok(TL.check(at(16, 18)).length === 1 && !TL.check(at(16, 25)).length, 'odd hub weight reported'); console.log('tail ladder with hub ends: ' + ms + ' ms'); }
   // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
   let done = 0, runs = 0, shorter = 0; const N = 40;
