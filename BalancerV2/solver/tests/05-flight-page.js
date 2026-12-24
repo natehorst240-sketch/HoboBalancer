@@ -23,6 +23,9 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.selectOption('#tu', 'in'); ok(Math.abs(await p.$eval(cell(2, 'track', 2), e => +e.value) - 0.265) < 0.001 && await p.$eval('[data-p="limits.track"]', e => +e.value) === 0.5, 'inches view converts entry and limit');
   await p.selectOption('#tu', 'mm'); ok(await p.$eval('[data-p="limits.track"]', e => +e.value) === 12.7, 'mm view shows the 12.7 mm limit');
   await p.setInputFiles('#mv', S + '/profiles/731H1.TRK'); await p.waitForFunction(() => /Over 50 mm/.test(document.querySelector('#trk').textContent)); ok(true, 'extreme track file flagged'); await p.click('#tNo');
+  const small = [...require('fs').readFileSync(S + '/profiles/PLOT0101.TRK')]; for (let i = 0; i < 4; i++) small[0x28 + 4 * i] -= 3; // heights / 8: 1.76 spread
+  await p.setInputFiles('#mv', { name: 'SMALL.TRK', mimeType: 'application/octet-stream', buffer: Buffer.from(small) }); await p.waitForFunction(() => /SMALL/.test(document.querySelector('#trk').textContent)); await p.click('#tGo'); ok(/unit first/.test(await txt('#msg')), 'ambiguous track unit must be chosen');
+  await p.selectOption('#tU', 'in'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(2, 'track', 2), e => +e.value) - 6.7375 / 8 * 25.4) < 0.01, 'inches file converted');
   await p.click('#demo'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
   await p.setViewportSize({ width: 390, height: 844 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways page scroll on a phone');
   ok(!errs.length, 'no page errors ' + errs.join('; ')); await b.close();

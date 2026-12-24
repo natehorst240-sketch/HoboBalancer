@@ -291,9 +291,10 @@
   // Blade track record (96 bytes): blade count at 0x24, then C32 heights from 0x25 and lead-lag
   // from 0x41, each about the blade mean (they sum to zero in both files on hand, which is the
   // check below). Order is blades 1-4 = Target, A, B, C
-  // (confirmed by the operator). Units are mm: the
-  // MicroVib's tracking screen reads MM to 0.01, the step these values have. Not yet checked against
-  // the screen for the same record; a unit set to inches may store inches.
+  // (confirmed by the operator). The MicroVib
+  // shows track in mm or inches by a setting (both seen on its screen). The two files on hand must
+  // be mm (spreads 14.07 and 82.66); whether a file saved in the inches setting holds inches is not
+  // known, and no unit flag has been identified, so callers must ask when it is ambiguous.
   T.decodeTrk = function (bytes, c32) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     const str = (o, n) => { let s = ''; for (let i = 0; i < n && b[o + i]; i++) s += String.fromCharCode(b[o + i]); return s; };
