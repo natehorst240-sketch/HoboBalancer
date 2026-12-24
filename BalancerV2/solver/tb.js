@@ -13,15 +13,22 @@
   T.CTRLS = ['pl', 'tab', 'wt'];
   T.CTRL_NAMES = { pl: 'Pitch link', tab: 'Trim tab', wt: 'Hub weight' };
 
-  // src: 'doc' = AN-MV2-A109 / the .grp file, 'guess' = not published; zero effect assumed with a
+  // src: 'doc' = the A109 maintenance manual charts (0B-A-18-10-01-00A-373A-A) or AN-MV2-A109, 'guess' = not published; zero effect assumed with a
   // spread, so the optimizer is charged for using it until flights show what it does.
   T.defaultConfig = function () {
     const known = (sens, tach, rel) => ({ sens, tach, sd: rel / sens, src: 'doc' });
     const unk = sd => ({ sens: null, tach: 0, sd, src: 'guess' });
-    const lat = () => ({ pl: unk(0.03), tab: unk(0.02), wt: known(320, 340, 0.4) });
-    const vert = fwd => ({ pl: unk(0.05), tab: fwd ? known(8, 340, 0.4) : unk(0.02), wt: unk(0.0005) });
+    // Measured off the manual's correction charts, clock hours read as phase / 30: ground weights
+    // 500 g/IPS at tach 90, hover pitch links 9.7 marks/IPS at 342, level-flight tabs 9.9 deg/IPS at
+    // 52. MicroVib ships 320 g and 8 deg, all at 340. In A1090021 the four moves over
+    // 100 g give raw tach 97, 75, 79, 61, near the manual; the last two (76 and 51 g) give 328 and
+    // 332. Starting from the manual predicts the first of them to 0.16 IPS instead of 1.0. One
+    // aircraft, flat-pitch lateral only: tabs, links and hover weights are unchecked, so they keep a
+    // wide spread.
+    const lat = rel => ({ pl: unk(0.03), tab: unk(0.02), wt: known(500, 90, rel) });
+    const vert = (fwd, hov) => ({ pl: hov ? known(9.7, 342, 0.7) : unk(0.07), tab: fwd ? known(9.9, 52, 0.7) : unk(0.02), wt: unk(0.0005) });
     const trk = fwd => ({ pl: { gain: 0.12, sd: 0.03, src: 'doc' }, tab: { gain: 0, sd: fwd ? 0.05 : 0.02, src: 'guess' }, wt: { gain: 0, sd: 0.0002, src: 'guess' } });
-    const reg = (name, fwd, tasks) => ({ name, weight: 1, fwd, tasks, seed: { lat: lat(), vert: vert(fwd), track: trk(fwd) } });
+    const reg = (name, fwd, tasks) => ({ name, weight: 1, fwd, tasks, seed: { lat: lat(name === 'GND' ? 0.5 : 0.7), vert: vert(fwd, name === 'HOV'), track: trk(fwd) } });
     return {
       name: 'A109',
       // Names are positions, not particular blades (AN-MV2-A109 fig. 5-7, and the operator).
@@ -32,7 +39,7 @@
       // Halving the flat-pitch weight and doubling its scatter are our choices, not measured.
       regimes: [Object.assign(reg('GND', false, { lat: 'GND LT', vert: null }), { weight: 0.5, scatter: 2 }), reg('GND 20%', false, { lat: null, vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
         reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
-      ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'] }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 400, adjacentOnly: true } },
+      ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'], perRpm: 1.5 }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 800, bolt: 400, adjacentOnly: true } },
       limits: { vib: 0.2, track: 0.5 },
       noise: { vib: 0.03, vibDrift: 0.03, track: 0.05, trackDrift: 0.05 }
     };
@@ -317,6 +324,12 @@
   // that fewer changes would do.
   T.opposed = (cfg, m) => cfg.blades.filter((_, i) => m.pl[i] * m.tab[i] < 0);
 
+  // Autorotation RPM. Manual step 7.5: 1.5 graduations on all four links is about 1% NR, longer is
+  // slower. A move on some links is taken as its average over all of them (our assumption).
+  T.rpmShift = (cfg, m) => (cfg.ctrl.pl.perRpm ? -m.pl.reduce((a, b) => a + (+b || 0), 0) / cfg.blades.length / cfg.ctrl.pl.perRpm : null);
+  // Equal change for all links given chart and measured NR in percent; 0 inside the 2% tolerance.
+  T.autoAdjust = (cfg, chart, measured) => (Math.abs(measured - chart) <= 2 + 1e-9 ? 0 : (measured - chart) * cfg.ctrl.pl.perRpm);
+
   // Rule breaks in a move, whoever proposed it.
   T.checkMove = function (cfg, installed, move) {
     const w = [], n = cfg.blades.length, fin = T.CTRLS.reduce((o, c) => { o[c] = cfg.blades.map((_, i) => ((installed[c] && +installed[c][i]) || 0) + (+move[c][i] || 0)); return o; }, {});
@@ -328,8 +341,8 @@
     });
     const on = []; fin.wt.forEach((x, i) => { if (x > 1e-9) on.push(i); });
     if (cfg.ctrl.wt.adjacentOnly && (on.length > 2 || (on.length === 2 && ![1, n - 1].includes(on[1] - on[0])))) w.push('Weights would not be on two adjacent blades only');
-    const net = move.pl.reduce((a, b) => a + (+b || 0), 0);
-    if (Math.abs(net) > 1e-9) w.push(`Pitch links have a net change of ${net > 0 ? '+' : ''}${net}: this shifts autorotation RPM`);
+    const net = move.pl.reduce((a, b) => a + (+b || 0), 0), rpm = T.rpmShift(cfg, move);
+    if (Math.abs(net) > 1e-9) w.push(`Pitch links have a net change of ${net > 0 ? '+' : ''}${net}: this shifts autorotation RPM${rpm == null ? '' : ` by about ${rpm > 0 ? '+' : ''}${rpm.toFixed(1)}%`}`);
     return w;
   };
 

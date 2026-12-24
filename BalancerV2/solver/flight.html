@@ -72,14 +72,22 @@
     <details><summary>Numbers</summary><div class="scroll"><table id="pred"></table></div></details>
   </section>
 
-  <section class="card"><details><summary>Order of work</summary><ol>
-    <li>Fix any looseness in the hub and controls first. No adjustment corrects that.</li>
-    <li>Start from the tabs, weights and pitch links as they are. Do not zero them unless a blade or hub part was replaced.</li>
-    <li>Get track and balance good on the ground, including a run with collective raised, before going to forward flight. If it bounces badly, stop there and correct from what you have.</li>
-    <li>In flight, only go as fast as is comfortable. One forward speed is enough to start; fly the full set as it smooths out.</li>
-    <li>Turn off blowers and air conditioning while taking readings, and enter each reading under the condition it was taken in.</li>
-    <li>Make the fewest changes that work, fly again, and repeat until it is in limits and nothing more is predicted to help.</li></ol>
-    <p class="mute">Adapted from the Bell 407 maintenance manual, chapter 18 (RADS-AT). It is not an A109 procedure, and none of its numeric targets are used for the A109 here.</p></details></section>
+  <section class="card" id="autoC">
+    <h2>Autorotation RPM check</h2>
+    <p class="mute">Required if any pitch link was adjusted. Collective full down, straight ahead, 75 KIAS. Let NR settle within 1000 ft and do not exceed maximum NR. Read the target from the manual's chart (Fig. 3) using temperature, pressure altitude (altimeter at 1013.2 mb) and gross weight.</p>
+    <div class="row"><label>Chart NR, %<input type="number" step="0.1" id="aC" style="width:110px"></label><label>Measured NR, %<input type="number" step="0.1" id="aM" style="width:110px"></label></div>
+    <p id="aR" role="status"></p>
+  </section>
+
+  <section class="card"><details><summary>Order of work</summary>
+    <p class="mute">From the A109 main rotor tracking check, 0B-A-18-10-01-00A-373A-A issue 013. Use the current issue.</p><ol>
+    <li>Ground track: pitch links. Nose into wind.</li>
+    <li>Ground balance: weights, collective at minimum, still air or light wind. One blade at a time, so you can see the reading move as expected.</li>
+    <li>Hover out of ground effect: pitch links.</li>
+    <li>80 kt, 140 kt and VNE: tabs, 0.5° to 1° at a time, never past ±8°. Enter VNE in the MCP row if that is what you flew.</li>
+    <li>Autorotation RPM check if any pitch link was adjusted.</li></ol>
+    <p>The manual's limit is 0.2 IPS lateral and vertical in every condition. Its ground check is at minimum collective, so a 20% torque run is an extra reading and does not replace it.</p>
+    <p class="mute">Not from the A109 manual: choosing the fewest changes comes from the Bell 407 procedure (chapter 18), and combining all regimes in one move is this page's own method. Bell also says to fix looseness first, turn off blowers while measuring, and not zero tabs or weights unless parts were replaced.</p></details></section>
 
   <section class="card"><h2>Flights</h2><div class="scroll"><table id="log"></table></div></section>
 
@@ -95,7 +103,7 @@
     <h3>Installed now</h3><div class="scroll"><table id="inst"></table></div>
     <h3>Limits and steps</h3><div class="row" id="lim"></div>
     <h3>Regime importance</h3><p class="mute">1 is normal, 0 ignores the regime.</p><div class="row" id="wts"></div>
-    <details><summary>Edit the full aircraft setup (blades, regimes, starting effects)</summary><p class="mute">Track values here are always in inches. The A109 values marked "doc" come from the DSS app note or the .grp file. Those marked "guess" are placeholders, not published numbers: sd is how large the effect could plausibly be. Blade count can only change while there are no flights.</p><textarea id="cfg" rows="16" style="width:100%;font:12px/1.4 ui-monospace,monospace" spellcheck="false"></textarea><div class="row"><button id="cfgGo">Apply setup</button><button id="cfgDef">Restore A109 setup</button></div></details>
+    <details><summary>Edit the full aircraft setup (blades, regimes, starting effects)</summary><p class="mute">Track values here are always in inches. The A109 values marked "doc" come from the A109 maintenance manual charts or the DSS app note. Those marked "guess" are placeholders, not published numbers: sd is how large the effect could plausibly be. Blade count can only change while there are no flights.</p><textarea id="cfg" rows="16" style="width:100%;font:12px/1.4 ui-monospace,monospace" spellcheck="false"></textarea><div class="row"><button id="cfgGo">Apply setup</button><button id="cfgDef">Restore A109 setup</button></div></details>
   </section>
   <p class="mute">Decision aid only. The aircraft maintenance manual and approved data govern every limit, adjustment and return to service.</p>
 </main>
@@ -113,12 +121,15 @@
   // Track is stored in inches everywhere; these convert for the screen only.
   const tu = () => (S.tu === 'in' ? 'in' : 'mm'), tk = () => (S.tu === 'in' ? 1 : 25.4), ft = x => f(x * tk(), S.tu === 'in' ? 2 : 1), tv = x => +(x * tk()).toFixed(3);
   const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, SER = ['--s1', '--s2', '--s3', '--s4'];
-  const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
+  const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = cfg.amm = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
   let canStore = true, S = load(), fit, now, plan, alt = 'auto', edit = -1, opts = {};
   function valid(o) { return o && o.v === 1 && o.ac && o.ac[o.cur] && Object.values(o.ac).every(a => { try { check(a.cfg); return Array.isArray(a.flights) && a.start && a.draft && a.flights.every(x => x && x.data && x.move); } catch (e) { return false; } }); }
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY)); if (valid(o)) return upgrade(o); } catch (e) { /* first use or storage blocked */ } return { v: 1, cur: 'My aircraft', ac: { 'My aircraft': newAc() } }; }
   // Setups saved before the blade note and barrel direction existed get them if they are the A109.
-  function upgrade(o) { const d = T.defaultConfig(); Object.values(o.ac).forEach(a => { if (a.cfg.name !== d.name) return; a.cfg.regimes.forEach(r => { const q = d.regimes.find(x => x.name === r.name); if (q && r.fwd == null) r.fwd = q.fwd; }); if (a.cfg.bladeNote == null) a.cfg.bladeNote = d.bladeNote; if (!a.cfg.ctrl.pl.turn) a.cfg.ctrl.pl.turn = d.ctrl.pl.turn;
+  function upgrade(o) { const d = T.defaultConfig(); Object.values(o.ac).forEach(a => { if (a.cfg.name !== d.name) return;
+    if (!a.cfg.amm) { a.cfg.amm = true; const c = a.cfg.ctrl; c.pl.perRpm = c.pl.perRpm || 1.5; if (c.wt.max === 400) c.wt.max = 800; c.wt.bolt = c.wt.bolt || 400;
+      // Starting effects still at the old MicroVib values, or never known, take the manual's.
+      a.cfg.regimes.forEach(r => { const q = d.regimes.find(x => x.name === r.name); if (q) ['lat', 'vert'].forEach(k => T.CTRLS.forEach(u => { const o = r.seed[k][u]; if (o.tach === 340 && (o.sens === 320 || o.sens === 8) || o.src === 'guess') r.seed[k][u] = q.seed[k][u]; })); }); } a.cfg.regimes.forEach(r => { const q = d.regimes.find(x => x.name === r.name); if (q && r.fwd == null) r.fwd = q.fwd; }); if (a.cfg.bladeNote == null) a.cfg.bladeNote = d.bladeNote; if (!a.cfg.ctrl.pl.turn) a.cfg.ctrl.pl.turn = d.ctrl.pl.turn;
     const i = a.cfg.regimes.findIndex(r => r.name === 'GND'); if (!a.cfg.gnd20) { a.cfg.gnd20 = true; if (i >= 0 && !a.cfg.regimes.some(r => r.name === 'GND 20%')) { a.cfg.regimes.splice(i + 1, 0, d.regimes[1]); if (a.cfg.regimes[i].weight === 1) a.cfg.regimes[i].weight = 0.5; a.cfg.regimes[i].scatter = 2; } } }); return o; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { canStore = false; } }
   const A = () => S.ac[S.cur], C = () => A().cfg, say = (t, w) => { $('msg').textContent = t; $('msg').className = w ? 'warn' : 'mute'; };
@@ -205,6 +216,8 @@
     $('doList').innerHTML = items.join('') || '<li>No change.</li>';
     const neg = installed().wt.some(x => x < 0);
     $('chk').innerHTML = (neg ? '<p class="warn">⚠ Installed weight is below zero on a blade. Correct "Installed now" before using a weight move.</p>' : '') + T.opposed(c, plan).map(b => `<p class="warn">⚠ ${bn(b)}: tab and pitch link go opposite ways. See if fewer changes give an acceptable result.</p>`).join('') + T.checkMove(c, installed(), plan).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
+    if (plan.pl.some(x => x)) $('chk').innerHTML += '<p class="mute">This moves a pitch link, so the autorotation RPM check is required afterwards.</p>';
+    const bolt = c.ctrl.wt.bolt; if (bolt) installed().wt.forEach((x, i) => { if (x + plan.wt[i] > bolt) $('chk').innerHTML += `<p class="mute">${bn(c.blades[i])} ends at ${f(x + plan.wt[i], 0)} g: split it between bolts, ${bolt} g maximum on each.</p>`; });
     const vib = k => k !== 'track';
     $('cV').innerHTML = dumbbell(now.filter(p => vib(p.kind)), after.filter(p => vib(p.kind)), 'level', c.limits.vib, 'IPS');
     $('cS').innerHTML = dumbbell(now.filter(p => !vib(p.kind)), after.filter(p => !vib(p.kind)), 'spread', c.limits.track, tu());
@@ -233,6 +246,14 @@
   }
   $('made').onclick = () => { if (edit >= 0) return say('Finish or cancel editing the flight first.', true); const d = A().draft; d.move = JSON.parse(JSON.stringify(plan)); d.baseline = false; save(); renderEntry(); say('Move carried into the next flight. Correct it there if what you installed was different, then enter the new readings.'); $('entT').scrollIntoView({ behavior: 'smooth' }); };
   $('zero').onclick = () => { alt = ''; plan = T.zeroMove(C()); renderRec(); };
+
+  function renderAuto() {
+    const c = C(), a = A(); $('autoC').style.display = c.ctrl.pl.perRpm && c.name === 'A109' ? '' : 'none'; a.auto = a.auto || {}; $('aC').value = a.auto.chart || ''; $('aM').value = a.auto.meas || '';
+    const show = () => { const t = +$('aC').value, m = +$('aM').value; if (!(t > 0 && m > 0)) { $('aR').textContent = ''; return; }
+      const g = T.autoAdjust(c, t, m), diff = f(Math.abs(m - t), 1); $('aR').className = g ? 'warn' : '';
+      $('aR').textContent = !g ? `Within the ±2% tolerance (${diff}% ${m >= t ? 'high' : 'low'}).` : `${diff}% too ${g > 0 ? 'fast' : 'slow'}: ${g > 0 ? 'lengthen' : 'shorten'} all four pitch links equally by about ${f(Math.abs(g), 1)} graduations (${c.ctrl.pl.turn[g > 0 ? 0 : 1]}), then repeat the check. Log it as the same pitch link change on every blade.`; };
+    ['aC', 'aM'].forEach(id => { $(id).oninput = () => { a.auto = { chart: +$('aC').value || null, meas: +$('aM').value || null }; save(); show(); }; }); show();
+  }
 
   // ---- log, scorecard, coefficients, setup ----
   const moveText = m => T.CTRLS.map(k => { const p = C().blades.map((b, i) => (m[k][i] ? `${esc(b.name)} ${sg(m[k][i])}` : '')).filter(Boolean); return p.length ? `${T.CTRL_NAMES[k]} ${esc(C().ctrl[k].unit)}: ${p.join(', ')}` : ''; }).filter(Boolean).join('<br>') || 'none';
@@ -268,7 +289,7 @@
   }
   function setCfg(c) { try { check(c); if (A().flights.length && c.blades.length !== C().blades.length) throw new Error('blade count cannot change while there are flights'); } catch (e) { return say('Setup not applied: ' + e.message, true); } const a = A(), resized = c.blades.length !== C().blades.length; a.cfg = c; if (resized) { a.start = T.zeroMove(c); a.draft = { move: T.zeroMove(c), data: {}, baseline: true }; } plan = null; alt = 'auto'; save(); renderAll(); say('Setup applied.'); }
   $('cfgGo').onclick = () => { let c; try { c = JSON.parse($('cfg').value); } catch (e) { return say('Setup not applied: it is not valid JSON.', true); } setCfg(c); };
-  $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; }); setCfg(d); };
+  $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.gnd20 = d.amm = true; d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; }); setCfg(d); };
 
   // ---- files and aircraft ----
   $('ac').onchange = () => { S.cur = $('ac').value; edit = -1; plan = null; alt = 'auto'; save(); renderAll(); };
@@ -302,13 +323,12 @@
   }
   // Simulated aircraft, under its own name so it cannot mix with real work.
   $('demo').onclick = () => {
-    const a = newAc(), z = () => T.zeroMove(a.cfg), rd = (lg, lh, v, w, e, m, tr) => ({ GND: { lat: lg, track: tr[0] }, HOV: { lat: lh, vert: v, track: tr[1] }, '80KT': { vert: w, track: tr[2] }, '140KT': { vert: e, track: tr[3] }, MCP: { vert: m, track: tr[4] } });
-    const t = (p, q, r, s) => [p, q, r, s], m2 = z(); m2.pl = [-2, 0, 0, 1]; m2.tab = [-1, 0, 0.5, 0]; m2.wt = [60, 0, 0, 20];
-    a.flights = [{ when: '2026-01-01T00:00:00.000Z', baseline: true, move: z(), data: rd([0.31, 215], [0.36, 222], [0.22, 40], [0.29, 30], [0.44, 26], [0.47, 24], [t(0.3, 0, 0.05, -0.2), t(0.32, 0, 0.04, -0.22), t(0.38, 0, 0, -0.2), t(0.5, 0, -0.06, -0.2), t(0.52, 0, -0.08, -0.22)]) },
-      { when: '2026-01-02T00:00:00.000Z', move: m2, data: rd([0.12, 190], [0.15, 200], [0.12, 60], [0.17, 38], [0.27, 30], [0.29, 27], [t(0.07, 0, 0.05, -0.07), t(0.08, 0, 0.05, -0.09), t(0.11, 0, 0.04, -0.08), t(0.17, 0, 0, -0.08), t(0.18, 0, -0.01, -0.1)]) }];
+    const a = newAc(), m2 = T.zeroMove(a.cfg); m2.pl = [-1, 0, 0, 0]; m2.tab = [-1, 0, 0, 0]; m2.wt = [90, 20, 0, 0];
+    a.flights = [{ when: '2026-01-01T00:00:00.000Z', baseline: true, move: T.zeroMove(a.cfg), data: {GND: {lat: [0.31, 115], track: [0.3, 0, 0.05, -0.2]}, HOV: {lat: [0.36, 122], vert: [0.26, 20], track: [0.32, 0, 0.04, -0.22]}, '80KT': {vert: [0.29, 320], track: [0.38, 0, 0, -0.2]}, '140KT': {vert: [0.44, 316], track: [0.5, 0, -0.06, -0.2]}, MCP: {vert: [0.47, 314], track: [0.52, 0, -0.08, -0.22]}} },
+      { when: '2026-01-02T00:00:00.000Z', move: m2, data: {GND: {lat: [0.19, 142], track: [0.17, -0.03, 0.04, -0.23]}, HOV: {lat: [0.28, 152], vert: [0.15, 28], track: [0.17, 0, 0.01, -0.22]}, '80KT': {vert: [0.21, 319], track: [0.24, -0.03, -0.01, -0.23]}, '140KT': {vert: [0.32, 318], track: [0.33, -0.03, -0.11, -0.23]}, MCP: {vert: [0.4, 323], track: [0.37, -0.04, -0.1, -0.26]}} }];
     a.start.wt = [0, 0, 0, 0]; a.draft.baseline = false; S.ac['SIMULATED example'] = a; S.cur = 'SIMULATED example'; edit = -1; plan = null; alt = 'auto'; save(); renderAll(); say('Simulated example loaded. These are made-up numbers, not a real aircraft.');
   };
-  function renderAll() { $('tu').value = tu(); document.querySelectorAll('.tu').forEach(e => { e.textContent = tu(); }); $('ac').innerHTML = Object.keys(S.ac).map(k => `<option${k === S.cur ? ' selected' : ''}>${esc(k)}</option>`).join(''); compute(); renderEntry(); renderRec(); renderLog(); renderScore(); renderSetup(); if (!canStore) say('This browser is not keeping data between visits here. Use Save backup before closing.', true); }
+  function renderAll() { $('tu').value = tu(); document.querySelectorAll('.tu').forEach(e => { e.textContent = tu(); }); $('ac').innerHTML = Object.keys(S.ac).map(k => `<option${k === S.cur ? ' selected' : ''}>${esc(k)}</option>`).join(''); compute(); renderEntry(); renderRec(); renderAuto(); renderLog(); renderScore(); renderSetup(); if (!canStore) say('This browser is not keeping data between visits here. Use Save backup before closing.', true); }
   renderAll();
 })();
 </script>

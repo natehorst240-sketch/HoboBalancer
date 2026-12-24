@@ -9,7 +9,7 @@ const cfg = T.defaultConfig(), use = { pl: true, tab: true, wt: true };
 
 // Convention: the model's first prediction equals mv2.js predict() for the published coefficients.
 { const fit = T.fit(cfg, [{ baseline: true, move: T.zeroMove(cfg), data: { GND: { lat: [0.5, 100] } } }]);
-  cfg.blades.forEach((b, i) => { const mv = T.zeroMove(cfg); mv.wt[i] = 60; const p = T.predict(cfg, fit, mv)[0], q = M.predict({ level: 0.5, phase: 100, sens: 320, tach: 340 }, 60, b.angle);
+  cfg.blades.forEach((b, i) => { const mv = T.zeroMove(cfg); mv.wt[i] = 60; const p = T.predict(cfg, fit, mv)[0], q = M.predict({ level: 0.5, phase: 100, sens: 500, tach: 90 }, 60, b.angle);
     ok(near(p.level, q.level, 1e-3) && near(p.phase, q.phase, 0.1), 'matches mv2 predict at ' + b.name); }); }
 
 // Simulated aircraft whose true effects differ from the starting values.
@@ -47,7 +47,7 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 { const fit = T.fit(cfg, [{ baseline: true, data: plant().read(0.02) }]), L = cfg.limits;
   const mv = { pl: [1, -1, 0, 0], tab: [0, 1.5, -1.5, 0], wt: [40, 25, 0, 0] }; let J = 0;
   T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.weight * (p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2); });
-  T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += (c === 'wt' && x > 0 ? 0.04 : 0.03) + 0.1 * (x / { pl: 4, tab: 8, wt: 400 }[c]) ** 2; }));
+  T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += (c === 'wt' && x > 0 ? 0.04 : 0.03) + 0.1 * (x / { pl: 4, tab: 8, wt: 800 }[c]) ** 2; }));
   ok(near(J, T.cost(cfg, fit, mv), 1e-6 * J), 'compiled cost matches direct sum: ' + J + ' ' + T.cost(cfg, fit, mv)); }
 
 // Fewest changes: each rung obeys its count, never gets worse, and matches trying every set.
@@ -68,6 +68,13 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 { const data = {}; cfg.regimes.forEach(r => { data[r.name] = { vert: [0.05, 10], track: [0.7, 0, 0, 0] }; });
   const fit = T.fit(cfg, [{ baseline: true, data }]), b = T.optimize(cfg, fit, T.zeroMove(cfg), use);
   ok(b.move.pl[0] < 0, 'high TARGET blade is brought down by shortening its pitch link'); }
+// Manual charts: which way each adjustment pushes, read off the figures.
+{ const go = (reg, kind, c, i, lv, ph) => { const fit = T.fit(cfg, [{ baseline: true, data: { [reg]: { [kind]: [lv, ph] } } }]), mv = T.zeroMove(cfg); mv[c][i] = { wt: 250, pl: 5, tab: 5 }[c]; return T.predict(cfg, fit, mv).find(p => p.kind === kind).level; };
+  ok(near(go('GND', 'lat', 'wt', 0, 0.5, 90), 0, 0.01), 'ground chart: 250 g on TARGET cancels 0.5 IPS at 3 o\'clock'); ok(near(go('GND', 'lat', 'wt', 1, 0.5, 0), 0, 0.01), 'ground chart: A blade cancels 12 o\'clock');
+  ok(near(go('HOV', 'vert', 'pl', 0, 0.5, 198), 0, 0.03), 'hover chart: TARGET up cancels the bottom of the chart'); ok(near(go('80KT', 'vert', 'tab', 1, 0.5, 38), 0, 0.03), 'level chart: A tab up cancels the right of the chart'); }
+// Autorotation: overspeed lengthens all links, 1.5 marks per 1%.
+ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T.autoAdjust(cfg, 100, 102) === 0, 'autorotation correction');
+{ const mv = T.zeroMove(cfg); mv.pl = [3, 3, 3, 3]; ok(near(T.rpmShift(cfg, mv), -2, 1e-9), 'lengthening slows the rotor'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }
@@ -87,6 +94,7 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
     // refit on data before this flight only, so the noise scale cannot see the answer
     const honest = T.predict(cfg, T.fit(cfg, f.flights.slice(0, x.flight)), f.flights[x.flight].move)[0].mean;
     console.log('  flight', x.flight + 1, 'this model', d(honest, x.actual).toFixed(3), 'MicroVib', d(M.vec(q.level, q.phase), x.actual).toFixed(3), 'no change', d(x.before, x.actual).toFixed(3)); });
+  { const p = T.predict(cfg, T.fit(cfg, f.flights.slice(0, 2)), f.flights[2].move)[0].mean, a = T.readVib(f.flights[2].data.GND.lat); ok(d(p, a) < 0.2, 'first real move is predicted within 0.2 IPS from the manual start'); }
   const g = T.flightsFromHistory(cfg, M.decodeHistory(P('A1090731.HST')), M.split); ok(g.flights.length === 1 && Object.keys(g.flights[0].data).length === 4, 'one flight, four regimes'); }
 // Flat-pitch and 20% torque ground runs stay apart, and flat pitch teaches more slowly.
 { const h = M.decodeHistory(P('A1090021.HST')), f = T.flightsFromHistory(cfg, h, M.split, { 'GND LT': 'GND 20%' });
