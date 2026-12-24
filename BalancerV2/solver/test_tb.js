@@ -131,6 +131,7 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
     ok(only.length > 1 && only.every(q => [16, 17].every(i => TL.hubSizes.includes(on[i] + q.move[i])) && q.move.slice(0, 16).every(x => !x)), 'hub moves swap between the three sizes');
     { const o1 = TL.zero(); o1[16] = 15; ok(TL.ladder(g, o1, { wheel: true, bolt: true, hub: true }).filter(Boolean).every(q => !q.move[17]), 'no move on a hub end that was not entered'); }
     ok(all.every((q, n) => !only[n] || q.cost <= only[n].cost + 1e-12), 'every option together is never worse'); ok(TL.check(at(16, 18)).length === 1 && !TL.check(at(16, 25)).length, 'odd hub weight reported'); console.log('tail ladder with hub ends: ' + ms + ' ms'); }
+  ok(TL.check(z, at(12, 6)).length === 1 && TL.check(z, at(16, 15)).length === 1 && !TL.check(z, at(0, 6)).length && !TL.check(z, z).length, 'stripping an entered end bare is reported, a blank end is not');
   // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
   let done = 0, runs = 0, shorter = 0; const N = 40;
   for (let k = 0; k < N; k++) { const sens = SW * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero().map((_, i) => (i > 11 && i < 16 ? 5 + (k * 7 + i * 3) % 12 : 0)), log = [], mv = TL.zero();

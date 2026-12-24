@@ -523,12 +523,13 @@
   const tlAt = (fit, [zr, zi]) => { const H = [[1, 0, zr, -zi], [0, 1, zi, zr]]; return { m: H.map(h => dot(h, fit.x)), v: H.map(h => quad(fit.P, h)) }; };
   TL.predict = (fit, u) => { const { m, v } = tlAt(fit, tlW(u)); return { level: Math.hypot(m[0], m[1]), phase: mod360(Math.atan2(m[1], m[0]) / D2R), sd: Math.sqrt((v[0] + v[1]) / 2) }; };
   TL.effect = fit => ({ sens: 1 / Math.hypot(fit.x[2], fit.x[3]), tach: mod360(-Math.atan2(fit.x[3], fit.x[2]) / D2R) });
-  // Limits broken by what would be on the rotor.
-  TL.check = function (g) {
+  // Limits broken by what would be on the rotor. was: before the move, to tell an end stripped bare
+  // from one never entered.
+  TL.check = function (g, was) {
     const w = [], wheel = g.slice(0, 12), n = wheel.filter(x => x > 0).length, sum = wheel.reduce((a, b) => a + b, 0);
     if (n > TL.maxBolts) w.push(`${n} bolts on the wheel, ${TL.maxBolts} maximum`); if (sum > TL.maxWheel) w.push(`${+sum.toFixed(1)} g on the wheel, ${TL.maxWheel} g maximum`);
     g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `${s.kind === 'hub' ? 'Hub end' : 'Blade bolt'} ${s.angle}°`;
-      if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
+      if (x < 0) w.push(`${at}: more removed than is on it`); else if (x === 0 && s.kind !== 'wheel' && was && was[i] > 0) w.push(`${at}: cannot be left without weight`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
     return w;
   };
   // Best move for each number of changes (0 to 4), at most two blade-bolt stacks and two wheel
@@ -536,7 +537,7 @@
   // three weights (operator), so zero there means not entered and that end gets no move. Unknown effects are charged, so a first move is short. Grams carry a small cost.
   TL.ladder = function (fit, on, use) {
     const old = new Set(TL.check(on)), [vr, vi, ar, ai] = fit.x, P = fit.P, L = TL.limit;
-    const ok = u => TL.check(on.map((g, i) => g + u[i])).every(w => old.has(w));
+    const ok = u => TL.check(on.map((g, i) => g + u[i]), on).every(w => old.has(w));
     const cost = u => { const { m, v } = tlAt(fit, tlW(u)); let J = (m[0] ** 2 + m[1] ** 2 + v[0] + v[1]) / L ** 2 + 4 * Math.max(0, Math.hypot(m[0], m[1]) / L - 1) ** 2; u.forEach(x => { if (x) J += 0.03 + 0.01 * x; }); return J; };
     // The weight vector that minimizes the expected square: -(conj(a) v + cov) / (|a|^2 + var a).
     const den = ar * ar + ai * ai + P[2][2] + P[3][3], want = [-(ar * vr + ai * vi + P[0][2] + P[1][3]) / den, -(ar * vi - ai * vr + P[1][2] - P[0][3]) / den];

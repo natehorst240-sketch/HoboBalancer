@@ -435,7 +435,7 @@
     if ($('tlA')) $('tlA').onchange = () => { tPlan[tSel] = +$('tlA').value || 0; tAlt = ''; $('tlO').querySelectorAll('button').forEach(b => { b.className = ''; b.setAttribute('aria-pressed', 'false'); }); drawTail(); };
     const any = tPlan.some(x => x), p0 = tFit && TL.predict(tFit, TL.zero()), p = tFit && TL.predict(tFit, tPlan), show = tFit && !tPending();
     $('tlD').innerHTML = tMoves(tPlan, on); $('tlG').style.display = any ? '' : 'none';
-    $('tlC').innerHTML = TL.check(on.map((x, i) => x + tPlan[i])).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join(''); $('tlV').style.display = show ? '' : 'none'; if (!show) return;
+    $('tlC').innerHTML = TL.check(on.map((x, i) => x + tPlan[i]), on).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join(''); $('tlV').style.display = show ? '' : 'none'; if (!show) return;
     const e = TL.effect(tFit);
     $('tlQ').innerHTML = polarCard('Tail rotor', [{ ...p0, regime: 'T/R BAL' }], [{ ...p, regime: 'T/R BAL' }], TL.limit, TL.stations.filter(s => s.kind === 'wheel' && s.angle % 90 === 0).map(s => [String(s.angle || 360), -e.tach - s.angle]), 'Bold numbers on the rim: adding weight at that wheel position moves the point that way.') + `<div><p>Hollow is now, solid is predicted, and the shaded area is the likely range.</p><p class="mute">${tFit.learned ? `Learned from your runs: about ${f(e.sens, 1)} g on the wheel per IPS, tach angle ${f(e.tach, 0)}°.` : 'Nothing learned yet: 25 g on the wheel is taken as 0.68 IPS, tach angle 120° from MicroVib.'}</p></div>`; tips();
   }
@@ -446,7 +446,7 @@
     const base = !t.runs.length || !!d.baseline; if (base) d.move.forEach((g, i) => { t.start[i] += g; });
     t.runs.push({ when: new Date().toISOString(), level: d.level, phase: d.phase, baseline: base, move: base ? TL.zero() : d.move }); t.draft = { move: TL.zero() }; tPlan = null; tAlt = 'auto'; save(); renderTail(); say('Tail rotor run saved.');
   };
-  $('tlK').onclick = () => { const neg = tOn().some((x, i) => x + tPlan[i] < 0); if (neg) return say('That removes more than is on the rotor. Correct "On now" first.', true); tail().draft.move = tPlan.slice(); tPlan = null; tAlt = 'auto'; save(); renderTail(); $('tlT').scrollIntoView({ behavior: 'smooth' }); };
+  $('tlK').onclick = () => { const neg = tOn().some((x, i) => x + tPlan[i] < 0); if (neg) return say('That removes more than is on the rotor. Correct "On now" first.', true); if (tOn().some((x, i) => i > 11 && x > 0 && x + tPlan[i] === 0)) return say('A blade bolt or hub end cannot be left without weight.', true); tail().draft.move = tPlan.slice(); tPlan = null; tAlt = 'auto'; save(); renderTail(); $('tlT').scrollIntoView({ behavior: 'smooth' }); };
   $('tlZ').onclick = () => { tPlan = TL.zero(); tAlt = ''; renderTail(); };
   $('tlU').onclick = () => { const t = tail(), r = t.runs.pop(); if (!r) return; t.draft = { level: r.level, phase: r.phase, baseline: r.baseline && t.runs.length > 0, move: r.move.map((g, i) => g + t.draft.move[i]) }; tPlan = null; tAlt = 'auto'; save(); renderTail(); say('Last run reopened. Correct it and save it again.'); $('tlT').scrollIntoView({ behavior: 'smooth' }); };
 
