@@ -121,7 +121,7 @@
     <div id="tlF"></div>
     <div class="key"><span><i style="background:var(--acc)"></i>Add</span><span><i style="background:var(--warn)"></i>Remove</span><span><i style="background:#fff;border:1px solid var(--mute)"></i>On now, grams</span><span><i style="background:transparent;border:2px solid #e8501f;border-radius:50%"></i>Weight point</span></div>
     <p class="mute">Wheel weights go in the 12 small holes at the rim, not the large holes nearer the center. The 360 hole is the one in line with the TARGET blade.</p>
-    <p class="mute">Hub weights go on the two short ends of the hub. They come in small (15 g), medium (20 g) and large (25 g). Each end always has one of the three. Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
+    <p class="mute">Hub weights go on the two short ends of the hub. They come in small, medium and large. 15, 20 and 25 g are estimates, so weigh yours. Each end always has one of the three. Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
     <div id="tlE" class="row"></div>
     <ul class="do" id="tlD"></ul>
     <div id="tlC"></div>
@@ -133,7 +133,7 @@
     <li>Wheel: 4 bolts at most, 25 g on each with its bolt and nut, 100 g in all. Bolt heads toward the hub. Weigh the bolt, nut and washers together. (AN-MV2-A109, page 6)</li>
     <li>Stop at 0.2 IPS or less. (AN-MV2-A109, page 6)</li>
     <li>Blade bolts: 0 or 5 to 16 g under each end, and a gram there changes about 0.25 IPS, four times what it does on the wheel. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
-    <li>Hub ends: always one 15, 20 or 25 g weight each, about 0.25 IPS for every 5 g. This also came from you.</li>
+    <li>Hub ends: always a small, medium or large weight each, about 0.25 IPS from one size to the next. This and the 15, 20 and 25 g are your estimates, not weighed.</li>
     <li>Starting numbers of 16 g per IPS and 120° are MicroVib's. The page replaces them with what your runs show.</li></ul></details></section>
   </div>
 
@@ -353,7 +353,7 @@
   const tOn = () => { const t = tail(); return TL.stations.map((_, i) => Math.round((t.start[i] + t.runs.reduce((s, r) => s + r.move[i], 0) + t.draft.move[i]) * 10) / 10); };
   const tBlade = s => (s.blade ? 'blade 2' : 'TARGET blade'), tEnd = s => (s.end === 'head' ? 'bolt head, leading edge' : 'nut, trailing edge');
   const tName = s => (s.kind === 'wheel' ? `Wheel ${s.angle || 360}° (${TL.clock(s.angle)} o'clock)` : s.kind === 'hub' ? `Hub end ${s.angle}° (${s.angle === 315 ? 'upper right' : 'lower left'})` : `${tBlade(s)[0].toUpperCase() + tBlade(s).slice(1)}, ${tEnd(s)} (${s.angle}°)`);
-  const hubName = g => (g ? `${{ 15: 'small ', 20: 'medium ', 25: 'large ' }[g] || ''}${g} g` : 'not entered');
+  const hubName = g => (g ? `${{ 15: 'small ≈', 20: 'medium ≈', 25: 'large ≈' }[g] || ''}${g} g` : 'not entered');
   // was: grams on each point before the move, to name a hub weight swap.
   const tMoves = (m, was) => m.map((g, i) => (g && TL.stations[i].kind === 'hub' ? `<li><b style="min-width:0">${was[i] ? `Swap ${hubName(was[i])} for ${hubName(was[i] + g)}` : `Add ${hubName(g)}`}</b> at ${tName(TL.stations[i])}</li>` : g ? `<li><b style="min-width:0">${g > 0 ? 'Add' : 'Remove'} ${Math.abs(g)} g</b> ${g > 0 ? 'at' : 'from'} ${tName(TL.stations[i])}</li>` : '')).join('');
   const tPending = () => tail().draft.move.some(x => x);

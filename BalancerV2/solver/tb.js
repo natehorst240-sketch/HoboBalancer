@@ -501,7 +501,8 @@
   // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each; a gram does four times what
   // it does on the wheel. Starting effect 16 g/IPS at 120 is MicroVib's group file, so its spread is
   // wide. One effect is learned for both places; the factor of four is taken as given.
-  // Hub ends (operator, 2026-12-24): one weight each, 15, 20 or 25 g, about 0.25 IPS per 5 g. That is
+  // Hub ends (operator, 2026-12-24): one weight each, about 15, 20 or 25 g (estimates, not
+  // weighed), about 0.25 IPS per 5 g. That is
   // 0.05 IPS per gram against the wheel's starting 1/16, so 0.8. Photos put them 1.7 times as far out
   // as the wheel holes, which would mean more; the operator's figure is used.
   const TL = T.tail = { hubX: 0.8, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
