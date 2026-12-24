@@ -51,7 +51,7 @@
   #rotor [data-blade]:is(:hover,:focus) path { stroke:var(--s1); stroke-width:3 }
   #profile table { width:100%; font-variant-numeric:tabular-nums }
   #profile td { padding:9px 5px }
-  @media(max-width:600px){ .visual { padding:12px 10px } #profile :is(td,th) { padding:8px 3px; font-size:12.5px } #profile td { white-space:normal } #tlE label, #tlE select { max-width:100% } }
+  @media(max-width:600px){ .visual { padding:12px 10px } #profile :is(td,th) { padding:8px 3px; font-size:12.5px } #profile td { white-space:normal } #tlE label, #tlE select { max-width:100% } #inst :is(th,td) { padding:6px 3px; white-space:normal } #inst input { width:100%; min-width:50px; padding-left:7px; padding-right:4px } }
   .rail { position:relative; background:var(--line); height:4px; margin:10px 6px 6px }
   .rail i,.rail b,.rail em { position:absolute; transform:translateX(-50%) }
   .rail i,.rail b { width:12px; height:12px; top:-4px; border:2px solid var(--ink); background:var(--bg); border-radius:50% }
@@ -270,7 +270,8 @@
     });
     o.slice(n.length).forEach(x => x.remove());
   }
-  function put(id, html) { const t = document.createElement('div'); t.innerHTML = html; morph($(id), t); }
+  // Parse inside the same kind of element: a div drops the rows and cells of a table.
+  function put(id, html) { const t = $(id).cloneNode(false); t.innerHTML = html; morph($(id), t); }
   function renderEntry() {
     const c = C(), d = A().draft, edit = editing();
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
