@@ -120,6 +120,8 @@
     <div class="row" id="tlO" role="group" aria-label="Where to correct"></div>
     <div id="tlF"></div>
     <div class="key"><span><i style="background:var(--acc)"></i>Add</span><span><i style="background:var(--warn)"></i>Remove</span><span><i style="background:var(--line)"></i>On now, grams</span></div>
+    <p class="mute">Wheel weights go in the 12 small holes at the rim, not the large holes nearer the center. The app note puts the 360 hole in line with the TARGET blade. In a photo of your rotor the nearest hole looks about 10° off the blade line, so check yours before trusting the numbers.</p>
+    <p class="mute">Hub weights go on the two short ends of the hub. Their angles, about 315 and 135, are measured from a photo. The page does not recommend grams there yet, because their effect per gram and their limit are not known.</p>
     <div id="tlE" class="row"></div>
     <ul class="do" id="tlD"></ul>
     <div id="tlC"></div>
@@ -175,7 +177,7 @@
   const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = cfg.amm = cfg.tabTrk = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
   let canStore = true, S = load(), fit, now, plan, alt = 'auto', opts = {};
   // 16 numbers per tail rotor move; saves from before the tab have no tail at all.
-  const tailOk = t => { const m = x => Array.isArray(x) && x.length === 16 && x.every(g => typeof g === 'number' && isFinite(g)); return t == null || (m(t.start) && t.draft && m(t.draft.move) && Array.isArray(t.runs) && t.runs.every(r => r && m(r.move) && isFinite(r.level) && isFinite(r.phase))); };
+  function tailOk(t) { const m = x => Array.isArray(x) && x.length === 16 && x.every(g => typeof g === 'number' && isFinite(g)); return t == null || (m(t.start) && t.draft && m(t.draft.move) && Array.isArray(t.runs) && t.runs.every(r => r && m(r.move) && isFinite(r.level) && isFinite(r.phase))); }
   function valid(o) { return o && o.v === 1 && o.ac && o.ac[o.cur] && Object.values(o.ac).every(a => { try { check(a.cfg); return Array.isArray(a.flights) && a.start && a.draft && a.flights.every(x => x && x.data && x.move) && tailOk(a.tail); } catch (e) { return false; } }); }
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY)); if (valid(o)) return upgrade(o); } catch (e) { /* first use or storage blocked */ } return { v: 1, cur: 'My aircraft', ac: { 'My aircraft': newAc() } }; }
   // Setups saved before the blade note and barrel direction existed get them if they are the A109.
@@ -373,6 +375,9 @@
     // edge is on the right of the upper blade and on the left of the lower one.
     [0, 1].forEach(k => { const up = !k, y = up ? 20 : CY + 112, h = CY - 132, le = up ? CX + 20 : CX - 20; g += `<rect x="${CX - 20}" y="${y}" width="40" height="${h}" rx="5" fill="var(--bg)" stroke="var(--mute)"/><line x1="${le}" x2="${le}" y1="${y + 4}" y2="${y + h - 4}" stroke="var(--s1)" stroke-width="4"/><text class="v" x="${CX}" y="${up ? 13 : 520}" text-anchor="middle" style="font-weight:700">${up ? 'TARGET blade' : 'Blade 2'}</text>`; });
     g += `<rect x="${CX - 7}" y="36" width="14" height="34" fill="none" stroke="var(--mute)" stroke-dasharray="3 3"/><text x="${CX - 28}" y="46" text-anchor="end">Tape is on the</text><text x="${CX - 28}" y="60" text-anchor="end">far (inboard) side</text><text x="${CX + 28}" y="46" style="fill:var(--s1)">Leading edge</text><text x="${CX - 28}" y="500" text-anchor="end" style="fill:var(--s1)">Leading edge</text>`;
+    // Short ends of the hub, where hub weights attach (operator photo of the inboard face). They are
+    // 44 degrees from the blade axis there, so about 315 and 135 on the wheel seen from the left.
+    [315, 135].forEach(a => { const [x, y] = at(163, a), top = a === 315, tx = top ? x + 14 : x - 14, an = top ? 'start' : 'end'; g += `<g transform="rotate(${-a} ${CX} ${CY})"><rect x="${CX - 15}" y="${CY - 142}" width="30" height="50" rx="3" fill="var(--bg)" stroke="var(--mute)"/><rect x="${CX - 5}" y="${CY - 158}" width="10" height="16" fill="var(--ink)"/></g><text class="v" x="${tx}" y="${top ? y - 12 : y + 10}" text-anchor="${an}" style="font-weight:700">≈${a}</text><text x="${tx}" y="${top ? y + 2 : y + 24}" text-anchor="${an}">Hub weight</text>`; });
     g += `<circle cx="${CX}" cy="${CY}" r="${RW}" fill="var(--card)" stroke="var(--mute)" stroke-width="2"/><circle cx="${CX}" cy="${CY}" r="30" fill="var(--bg)" stroke="var(--mute)"/><text class="v" x="${CX}" y="${CY + 4}" text-anchor="middle">Wheel</text>`;
     const arc = (a, b) => { const [x, y] = at(160, a), [u, v] = at(160, b); return `<path d="M${x} ${y}A160 160 0 0 1 ${u} ${v}" fill="none" stroke="var(--ink)" stroke-width="2.5" marker-end="url(#arr)"/>`; };
     g += arc(306, 286) + arc(126, 106) + `<text class="v" x="${CX + 186}" y="${CY + 78}" text-anchor="end">Turns</text><text class="v" x="${CX + 186}" y="${CY + 92}" text-anchor="end">clockwise</text>`;
@@ -383,7 +388,7 @@
       if (wheel) { const [u, v] = at(RW + 17, s.angle); g += `<text class="v" x="${u}" y="${v + 4}" text-anchor="middle" style="font-weight:${s.angle % 90 ? 400 : 700};font-size:${s.angle % 90 ? 12 : 15}px">${s.angle || 360}</text>`; }
       else { const right = x > CX, u = x + (right ? 24 : -24), t = s.end === 'head' ? ['Bolt head', 'leading edge'] : ['Nut', 'trailing edge']; g += `<text class="v" x="${u}" y="${y - 8}" text-anchor="${right ? 'start' : 'end'}" style="font-weight:700;font-size:15px">${s.angle}</text><text x="${u}" y="${y + 6}" text-anchor="${right ? 'start' : 'end'}">${t[0]}</text><text x="${u}" y="${y + 19}" text-anchor="${right ? 'start' : 'end'}">${t[1]}</text>`; }
     });
-    $('tlF').innerHTML = `<svg viewBox="0 0 380 526" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs><marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`;
+    $('tlF').innerHTML = `<svg viewBox="-14 0 408 526" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs><marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`;
     $('tlF').querySelectorAll('[data-s]').forEach(e => { const go = () => { tSel = +e.dataset.s; drawTail(); }; e.onclick = go; e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); $('tlF').querySelector(`[data-s="${tSel}"]`).focus(); } }; });
     $('tlE').innerHTML = `<label>Point<select id="tlI">${TL.stations.map((s, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(s))}</option>`).join('')}</select></label><label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${on[tSel]}"></label>${tPending() ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"></label>`}`;
     $('tlI').onchange = () => { tSel = +$('tlI').value; drawTail(); };

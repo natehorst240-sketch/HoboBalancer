@@ -279,3 +279,14 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
 - **manager.dbf**: A1090021.HST was downloaded from the MV2 on 2026-09-04 but never identified,
   which is why header.dbf and histrecs.dbf have no rows for it. machrecs FACTOR is the
   machine-file linking factor (measured over nominal speed) per spectrum.
+
+## Tail rotor hub and wheel, from operator photos (2026-12-24)
+
+- The long ends of the hub carry the blades; the short ends (threaded studs) carry hub weights
+  (operator). The short ends measure 44 deg from the blade axis in a photo of the inboard face,
+  so about 315 and 135 in wheel numbers. Effect per gram and limit: unknown.
+- Installed, seen from the left: leading edges agree with clockwise rotation, and the wheel has
+  twelve rim holes (two carried weight bolts) inside which are eight larger holes. It is marked 1
+  and 2 on opposite sides; a third mark is not legible.
+- Unresolved: whether a rim hole lies on the blade line, as AN-MV2-A109 fig. 10 implies. In the
+  oblique photo the nearest hole is roughly 10 deg off it. Needs a square-on photo.
