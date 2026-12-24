@@ -1,7 +1,7 @@
 const { chromium } = require('playwright'); const path = require('path'), S = path.resolve(__dirname, '..', '..');
 (async () => {
   const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1200, height: 900 } })).newPage(), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('dialog', d => d.accept('N123'));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); const answers = []; p.on('dialog', d => (answers.length && !answers.shift() ? d.dismiss() : d.accept('N123')));
   const ok = (c, n) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; }, txt = s => p.$eval(s, e => e.textContent), cell = (r, k, i) => `#ent [data-r="${r}"][data-k="${k}"][data-i="${i}"]`;
   await p.goto('file://' + (process.env.PAGE || S + '/solver/flight.html'));
   await p.click('#saveF'); ok(/at least one/.test(await txt('#msg')), 'empty flight refused');
@@ -39,6 +39,19 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.click('#demo'); ok(!/No forward-speed/.test(await txt('#status')), 'forward speed present in the example');
   ok(await p.$$eval('#pol svg circle', a => a.length) > 6 && /TARGET \/ BLD B/.test(await txt('#pairs')), 'polar chart and pair table shown');
   await p.fill('#plan [data-k="tab"][data-i="0"]', '3'); ok(/open up TARGET and BLD B/.test(await txt('#chk')), 'widening tab move warned'); await p.click('[data-a="best"]'); ok(!/open up/.test(await txt('#chk')), 'recommendation does not widen'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
+  { const st = () => p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); return o.ac[o.cur]; }), rows = async () => (await st()).flights.length, inst = () => p.$$eval('#inst input', a => a.map(x => +x.value).join());
+    // editing survives a reload and a change of aircraft, and never turns into a new flight
+    await p.fill(cell(0, 'lat', 0), '0.77'); const n = await rows(), was = await inst();
+    await p.click('#log [data-e="1"]'); await p.fill(cell(0, 'lat', 0), '0.21'); await p.reload(); ok(/Editing flight 2/.test(await txt('#entT')), 'edit mode survives reload');
+    const me = await p.$eval('#ac', e => e.value); await p.selectOption('#ac', 'N123'); await p.selectOption('#ac', me); ok(/Editing flight 2/.test(await txt('#entT')), 'edit mode survives switching aircraft');
+    await p.click('#log [data-d="0"]'); ok(await rows() === n && /Finish or cancel/.test(await txt('#msg')), 'no deleting in the middle of an edit');
+    await p.click('#saveF'); ok(await rows() === n && await inst() === was && (await st()).flights[1].data.GND.lat[0] === 0.21, 'edited flight is updated, not added again');
+    ok(await p.$eval(cell(0, 'lat', 0), e => e.value) === '0.77', 'unsaved new-flight readings come back after an edit');
+    // deleting keeps moves that are on the aircraft
+    for (const v of ['0.18', '0.15']) { await p.fill('#mvT [data-k="wt"][data-i="0"]', '30'); await p.fill(cell(0, 'lat', 0), v); await p.fill(cell(0, 'lat', 1), '100'); await p.click('#saveF'); }
+    const tot = await inst(); await p.click('#log [data-d="2"]'); ok(await inst() === tot && (await st()).flights[2].move.wt[0] === 60, 'deleted flight hands its real move to the next one');
+    answers.push(true, false); await p.click('#log [data-d="1"]'); ok(await inst() !== tot && (await st()).flights[1].move.wt[0] === 60, 'moves never made come off the totals');
+    const t2 = await inst(); await p.click('#log [data-d="0"]'); ok(await inst() === t2 && (await st()).flights[0].baseline, 'deleting the starting point keeps installed totals'); }
   await p.setViewportSize({ width: 390, height: 844 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways page scroll on a phone');
   ok(!errs.length, 'no page errors ' + errs.join('; ')); await b.close();
 })();

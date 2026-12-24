@@ -97,6 +97,15 @@ ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T
   ok(free > 0 && moved > 0, 'IPS alone would have chosen such a move at ' + free + ' of 12 phases');
   // chart agreement: 0.5 IPS that A up 5 deg cancels reads as about +5 on the A/C pair
   const p = T.tabPairs(cfg, T.fit(cfg, [{ baseline: true, data: { '80KT': { vert: [0.5, 38], track: h['80KT'] } } }])); ok(near(p[1].ips, 4.95, 0.1) && near(p[0].ips, 0, 0.1) && near(p[1].gap, 0.81, 0.01), 'polar chart pair amounts'); }
+// Deleting a flight whose move was made leaves the model exactly as if it had never been measured.
+{ const mk = w => { const m = T.zeroMove(cfg); m.wt[0] = w; return m; }, fl = (w, l, p, b) => ({ baseline: !!b, move: mk(w), data: { GND: { lat: [l, p] } } }), ac = () => ({ start: mk(10), flights: [fl(0, 0.6, 200, 1), fl(100, 0.4, 190), fl(50, 0.3, 180)], draft: { move: mk(0), data: {}, baseline: false } });
+  const sum = a => a.start.wt[0] + a.flights.reduce((t, x) => t + x.move.wt[0], 0) + a.draft.move.wt[0], x = fit => fit.channels.find(c => c.have).x;
+  const a = ac(); T.removeFlight(cfg, a, 1, true); ok(a.flights[1].move.wt[0] === 150 && sum(a) === 160 && !a.flights[1].baseline, 'middle flight: move carried');
+  ok(x(T.fit(cfg, a.flights)).every((v, i) => v === x(T.fit(cfg, [fl(0, 0.6, 200, 1), fl(150, 0.3, 180)]))[i]), 'middle flight: learning matches the true move');
+  const b = ac(); T.removeFlight(cfg, b, 1, false); ok(b.flights[1].move.wt[0] === 50 && sum(b) === 60, 'middle flight: move never made');
+  const c = ac(); T.removeFlight(cfg, c, 0, true); ok(c.flights[0].baseline && c.flights[0].move.wt[0] === 0 && c.start.wt[0] === 110 && sum(c) === 160, 'starting point: next takes over, totals kept');
+  const e = ac(); T.removeFlight(cfg, e, 2, true); ok(e.draft.move.wt[0] === 50 && sum(e) === 160, 'last flight: move goes to the one being entered');
+  const g = ac(); g.flights[2].baseline = true; g.flights[2].move = mk(0); T.removeFlight(cfg, g, 1, true); ok(sum(g) === 110 && g.flights[1].move.wt[0] === 0, 'before a later starting point: move stays installed'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

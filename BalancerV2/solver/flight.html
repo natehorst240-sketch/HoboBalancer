@@ -123,7 +123,7 @@
   const tu = () => (S.tu === 'in' ? 'in' : 'mm'), tk = () => (S.tu === 'in' ? 1 : 25.4), ft = x => f(x * tk(), S.tu === 'in' ? 2 : 1), tv = x => +(x * tk()).toFixed(3);
   const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, SER = ['--s1', '--s2', '--s3', '--s4'];
   const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = cfg.amm = cfg.tabTrk = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
-  let canStore = true, S = load(), fit, now, plan, alt = 'auto', edit = -1, opts = {};
+  let canStore = true, S = load(), fit, now, plan, alt = 'auto', opts = {};
   function valid(o) { return o && o.v === 1 && o.ac && o.ac[o.cur] && Object.values(o.ac).every(a => { try { check(a.cfg); return Array.isArray(a.flights) && a.start && a.draft && a.flights.every(x => x && x.data && x.move); } catch (e) { return false; } }); }
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY)); if (valid(o)) return upgrade(o); } catch (e) { /* first use or storage blocked */ } return { v: 1, cur: 'My aircraft', ac: { 'My aircraft': newAc() } }; }
   // Setups saved before the blade note and barrel direction existed get them if they are the A109.
@@ -143,6 +143,10 @@
     need(pos(c.limits.vib) && pos(c.limits.track) && ['vib', 'vibDrift', 'track', 'trackDrift'].every(k => pos(c.noise[k])), 'limits and noise must be above 0');
     need(T.CTRLS.every(k => pos(c.ctrl[k].step)) && pos(c.ctrl.pl.maxMove) && pos(c.ctrl.tab.max) && pos(c.ctrl.wt.max), 'steps and maximums must be above 0');
   }
+  // Which flight the draft is editing (-1: a new one). Kept with the draft, so a reload or a change of
+  // aircraft cannot turn an edit into an extra flight. "held" is the new-flight draft set aside.
+  const editing = () => { const a = A(), k = a.draft.edit; return Number.isInteger(k) && k >= 0 && k < a.flights.length ? k : -1; };
+  const endEdit = () => { const a = A(); a.draft = editing() >= 0 && a.held || { move: T.zeroMove(a.cfg), data: {}, baseline: !a.flights.length }; delete a.held; };
   const installed = () => { const o = JSON.parse(JSON.stringify(A().start)); A().flights.forEach(x => T.CTRLS.forEach(c => x.move[c].forEach((v, i) => { o[c][i] = Math.round((o[c][i] + (+v || 0)) * 100) / 100; }))); return o; };
 
   // ---- entry ----
@@ -152,7 +156,7 @@
     el.querySelectorAll('input').forEach(x => { x.oninput = () => { mv[x.dataset.k][+x.dataset.i] = +x.value || 0; on(); }; });
   }
   function renderEntry() {
-    const c = C(), d = A().draft;
+    const c = C(), d = A().draft, edit = editing();
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
     const get = (r, k, i) => { const v = d.data[r] && d.data[r][k] && d.data[r][k][i]; return v == null ? '' : k === 'track' ? tv(v) : v; };
     $('ent').innerHTML = `<tr><th>Regime</th><th>Lateral IPS</th><th>Phase</th><th>Vertical IPS</th><th>Phase</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
@@ -174,12 +178,12 @@
       data[r.name] = data[r.name] || {}; data[r.name][k] = v.slice(); n++;
     }));
     if (bad || !n) return say(bad || 'Enter at least one reading before saving.', true);
-    const first = edit === 0 || (edit < 0 && !a.flights.length), base = first || !!d.baseline;
+    const edit = editing(), first = edit === 0 || (edit < 0 && !a.flights.length), base = first || !!d.baseline;
     const fl = { when: edit >= 0 ? a.flights[edit].when : new Date().toISOString(), baseline: base, move: base ? T.zeroMove(c) : d.move, data };
     if (edit >= 0) a.flights[edit] = fl; else a.flights.push(fl);
-    edit = -1; a.draft = { move: T.zeroMove(c), data: {}, baseline: false }; alt = 'auto'; plan = null; save(); renderAll(); say(`Flight saved.`); $('recC').scrollIntoView({ behavior: 'smooth' });
+    endEdit(); alt = 'auto'; plan = null; save(); renderAll(); say(`Flight saved.`); $('recC').scrollIntoView({ behavior: 'smooth' });
   };
-  $('cancelF').onclick = () => { edit = -1; A().draft = { move: T.zeroMove(C()), data: {}, baseline: !A().flights.length }; save(); renderEntry(); };
+  $('cancelF').onclick = () => { endEdit(); save(); renderEntry(); };
 
   // ---- recommendation ----
   const ALL = { pl: true, tab: true, wt: true }, MOST = 4, ALTS = { best: ['Every useful change', ALL], nopl: ['No pitch links', { pl: false, tab: true, wt: true }], pl: ['Pitch links only', { pl: true }], tab: ['Tabs only', { tab: true }], wt: ['Weights only', { wt: true }] };
@@ -267,7 +271,7 @@
     for (let k = 0; k < n; k++) g += `<polyline fill="none" stroke="var(${SER[k % 4]})" stroke-width="2" points="${ps.map((p, i) => x(i) + ',' + y(p.mean[k])).join(' ')}"/>` + ps.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.mean[k])}" r="4.5" fill="var(${SER[k % 4]})" stroke="var(--card)" stroke-width="2" data-tip="${esc(`${C().blades[k].name}, ${p.regime}: ${sg(p.mean[k] * tk())} ${tu()}`)}"/>`).join('');
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Blade height by regime">${g}</svg>`;
   }
-  $('made').onclick = () => { if (edit >= 0) return say('Finish or cancel editing the flight first.', true); const d = A().draft; d.move = JSON.parse(JSON.stringify(plan)); d.baseline = false; save(); renderEntry(); say('Move carried into the next flight. Correct it there if what you installed was different, then enter the new readings.'); $('entT').scrollIntoView({ behavior: 'smooth' }); };
+  $('made').onclick = () => { if (editing() >= 0) return say('Finish or cancel editing the flight first.', true); const d = A().draft; d.move = JSON.parse(JSON.stringify(plan)); d.baseline = false; save(); renderEntry(); say('Move carried into the next flight. Correct it there if what you installed was different, then enter the new readings.'); $('entT').scrollIntoView({ behavior: 'smooth' }); };
   $('zero').onclick = () => { alt = ''; plan = T.zeroMove(C()); renderRec(); };
 
   function renderAuto() {
@@ -283,8 +287,10 @@
   function renderLog() {
     const c = C(), fl = A().flights;
     $('log').innerHTML = fl.length ? `<tr><th>#</th><th>Date</th><th>Moves before it</th>${c.regimes.map(r => `<th>${esc(r.name)}</th>`).join('')}<th></th></tr>` + fl.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(String(x.when).slice(0, 10))}</td><td>${x.baseline ? 'starting point' : moveText(x.move)}</td>${c.regimes.map(r => { const d = x.data[r.name] || {}, t = d.track && Math.max(...d.track) - Math.min(...d.track); return `<td>${[d.lat && `L ${f(d.lat[0], 2)}`, d.vert && `V ${f(d.vert[0], 2)}`, d.track && `T ${ft(t)}`].filter(Boolean).join('<br>') || '–'}</td>`; }).join('')}<td><button data-e="${i}">Edit</button> <button data-d="${i}">Delete</button></td></tr>`).join('') : '<tr><td>No flights yet.</td></tr>';
-    $('log').querySelectorAll('[data-e]').forEach(b => { b.onclick = () => { edit = +b.dataset.e; const x = JSON.parse(JSON.stringify(fl[edit])); A().draft = { move: x.move, data: x.data, baseline: !!x.baseline }; renderEntry(); $('entT').scrollIntoView({ behavior: 'smooth' }); }; });
-    $('log').querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { if (!confirm(`Delete flight ${+b.dataset.d + 1}? The moves logged with it also come off the installed totals.`)) return; fl.splice(+b.dataset.d, 1); if (fl[0]) { fl[0].baseline = true; fl[0].move = T.zeroMove(c); } edit = -1; plan = null; alt = 'auto'; save(); renderAll(); }; });
+    $('log').querySelectorAll('[data-e]').forEach(b => { b.onclick = () => { const a = A(), k = +b.dataset.e, x = JSON.parse(JSON.stringify(fl[k])); if (editing() < 0) a.held = a.draft; a.draft = { move: x.move, data: x.data, baseline: !!x.baseline, edit: k }; save(); renderEntry(); $('entT').scrollIntoView({ behavior: 'smooth' }); }; });
+    $('log').querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { const k = +b.dataset.d; if (editing() >= 0) return say('Finish or cancel editing the flight first.', true); if (!confirm(`Delete the readings of flight ${k + 1}?`)) return;
+      const made = !T.CTRLS.some(u => fl[k].move[u].some(v => +v)) || confirm(`Flight ${k + 1} was logged with these moves: ${moveText(fl[k].move)}.\n\nWere they really made on the aircraft?\nOK: yes, keep them and carry them to the next flight.\nCancel: no, take them off the installed totals.`);
+      T.removeFlight(c, A(), k, made); plan = null; alt = 'auto'; save(); renderAll(); }; });
   }
   function renderScore() {
     const s = fit.score.filter(x => x.moved), d = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), sp = a => Math.max(...a) - Math.min(...a);
@@ -315,15 +321,15 @@
   $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.gnd20 = d.amm = d.tabTrk = true; d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; }); setCfg(d); };
 
   // ---- files and aircraft ----
-  $('ac').onchange = () => { S.cur = $('ac').value; edit = -1; plan = null; alt = 'auto'; save(); renderAll(); };
+  $('ac').onchange = () => { S.cur = $('ac').value; plan = null; alt = 'auto'; save(); renderAll(); };
   $('tu').onchange = () => { S.tu = $('tu').value; save(); renderAll(); };
-  $('acNew').onclick = () => { const n = (prompt('Tail number') || '').trim(); if (!n) return; if (!Object.prototype.hasOwnProperty.call(S.ac, n)) S.ac[n] = newAc(); S.cur = n; edit = -1; plan = null; alt = 'auto'; save(); renderAll(); };
+  $('acNew').onclick = () => { const n = (prompt('Tail number') || '').trim(); if (!n) return; if (!Object.prototype.hasOwnProperty.call(S.ac, n)) S.ac[n] = newAc(); S.cur = n; plan = null; alt = 'auto'; save(); renderAll(); };
   $('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'track-balance-backup.json'; a.click(); };
-  $('imp').onchange = async ev => { const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; let o; try { o = JSON.parse(await x.text()); } catch (e) { /* reported below */ } if (!valid(o)) return say('That file is not a backup from this page.', true); if (!confirm('Replace everything on this page with the backup?')) return; S = upgrade(o); edit = -1; plan = null; alt = 'auto'; save(); renderAll(); say('Backup loaded.'); };
+  $('imp').onchange = async ev => { const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; let o; try { o = JSON.parse(await x.text()); } catch (e) { /* reported below */ } if (!valid(o)) return say('That file is not a backup from this page.', true); if (!confirm('Replace everything on this page with the backup?')) return; S = upgrade(o); plan = null; alt = 'auto'; save(); renderAll(); say('Backup loaded.'); };
   const gAt = () => ($('gBox').style.display === 'none' ? null : $('gAt').value);
   $('gAt').onchange = () => { S.gnd = $('gAt').value; save(); };
   $('mv').onchange = async ev => {
-    const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; if (edit >= 0) return say('Finish or cancel editing the flight first.', true);
+    const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; if (editing() >= 0) return say('Finish or cancel editing the flight first.', true);
     const buf = new Uint8Array(await x.arrayBuffer()), t = T.decodeTrk(buf, M.c32);
     if (t) return askTrack(x.name, t);
     let r; try { r = buf.length > 1816 && T.flightsFromHistory(C(), M.decodeHistory(buf), M.split, gAt() && { 'GND LT': gAt() }); } catch (e) { r = null; }
@@ -349,7 +355,7 @@
     const a = newAc(), m2 = T.zeroMove(a.cfg); m2.pl = [-1, 0, 0, 0]; m2.tab = [-1, 0, 0, 0]; m2.wt = [90, 20, 0, 0];
     a.flights = [{ when: '2026-01-01T00:00:00.000Z', baseline: true, move: T.zeroMove(a.cfg), data: {GND: {lat: [0.31, 115], track: [0.3, 0, 0.05, -0.2]}, HOV: {lat: [0.36, 122], vert: [0.26, 20], track: [0.32, 0, 0.04, -0.22]}, '80KT': {vert: [0.29, 320], track: [0.38, 0, 0, -0.2]}, '140KT': {vert: [0.44, 316], track: [0.5, 0, -0.06, -0.2]}, MCP: {vert: [0.47, 314], track: [0.52, 0, -0.08, -0.22]}} },
       { when: '2026-01-02T00:00:00.000Z', move: m2, data: {GND: {lat: [0.19, 142], track: [0.17, -0.03, 0.04, -0.23]}, HOV: {lat: [0.28, 152], vert: [0.15, 28], track: [0.17, 0, 0.01, -0.22]}, '80KT': {vert: [0.21, 319], track: [0.24, -0.03, -0.01, -0.23]}, '140KT': {vert: [0.32, 318], track: [0.33, -0.03, -0.11, -0.23]}, MCP: {vert: [0.4, 323], track: [0.37, -0.04, -0.1, -0.26]}} }];
-    a.start.wt = [0, 0, 0, 0]; a.draft.baseline = false; S.ac['SIMULATED example'] = a; S.cur = 'SIMULATED example'; edit = -1; plan = null; alt = 'auto'; save(); renderAll(); say('Simulated example loaded. These are made-up numbers, not a real aircraft.');
+    a.start.wt = [0, 0, 0, 0]; a.draft.baseline = false; S.ac['SIMULATED example'] = a; S.cur = 'SIMULATED example'; plan = null; alt = 'auto'; save(); renderAll(); say('Simulated example loaded. These are made-up numbers, not a real aircraft.');
   };
   function renderAll() { $('tu').value = tu(); document.querySelectorAll('.tu').forEach(e => { e.textContent = tu(); }); $('ac').innerHTML = Object.keys(S.ac).map(k => `<option${k === S.cur ? ' selected' : ''}>${esc(k)}</option>`).join(''); compute(); renderEntry(); renderRec(); renderAuto(); renderLog(); renderScore(); renderSetup(); if (!canStore) say('This browser is not keeping data between visits here. Use Save backup before closing.', true); }
   renderAll();

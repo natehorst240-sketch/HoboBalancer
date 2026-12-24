@@ -367,6 +367,17 @@
   // Equal change for all links given chart and measured NR in percent; 0 inside the 2% tolerance.
   T.autoAdjust = (cfg, chart, measured) => (Math.abs(measured - chart) <= 2 + 1e-9 ? 0 : (measured - chart) * cfg.ctrl.pl.perRpm);
 
+  // Delete flight k of { start, flights, draft }. Its move was logged on the way to it, so if it was
+  // really made it still separates the flights on either side: hand it to the next one (or to the
+  // flight being entered). With a starting point gone, the next flight has nothing to be compared
+  // against: it becomes the starting point and its own move stays on the aircraft as installed.
+  T.removeFlight = function (cfg, a, k, made) {
+    const add = (to, m) => T.CTRLS.forEach(c => m[c].forEach((v, i) => { to[c][i] = Math.round(((+to[c][i] || 0) + (+v || 0)) * 100) / 100; }));
+    const [x] = a.flights.splice(k, 1), next = a.flights[k] || a.draft;
+    if (next.baseline) { if (made) add(a.start, x.move); return; }
+    if (x.baseline || k === 0) { add(a.start, next.move); next.move = T.zeroMove(cfg); next.baseline = true; } else if (made) add(next.move, x.move);
+  };
+
   // Rule breaks in a move, whoever proposed it.
   T.checkMove = function (cfg, installed, move) {
     const w = [], n = cfg.blades.length, fin = T.CTRLS.reduce((o, c) => { o[c] = cfg.blades.map((_, i) => ((installed[c] && +installed[c][i]) || 0) + (+move[c][i] || 0)); return o; }, {});
