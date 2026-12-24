@@ -11,6 +11,9 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   ok(/shorten, barrel counterclockwise/.test(await txt('#doList')), 'barrel direction shown');
   await p.fill('#marks [data-m="0"]', 'red <b>'); await p.dispatchEvent('#marks [data-m="0"]', 'change');
   ok(/TARGET \(red <b>\)/.test(await txt('#doList')) && /TARGET \(red/.test(await txt('#ent')), 'own blade mark shown beside the position');
+  ok(/★/.test(await txt('#alts')) && /Best 1 change/.test(await txt('#alts')), 'fewest-changes choices shown: ' + await txt('#alts')); ok(/No forward-speed/.test(await txt('#status')), 'says a forward speed is still needed');
+  { const li = async () => (await p.$$('#doList li')).length; await p.click('[data-a="n1"]'); ok(await li() === 1 && await p.$$eval('#plan input', a => a.filter(x => +x.value).length) === 1, 'one change is one change'); await p.click('[data-a="best"]'); }
+  await p.fill('#plan [data-k="tab"][data-i="0"]', '2'); await p.fill('#plan [data-k="pl"][data-i="0"]', '-1'); ok(/opposite ways/.test(await txt('#chk')), 'opposing tab and link warned'); await p.click('[data-a="best"]');
   const before = await txt('#pred'); await p.fill('#plan [data-k="wt"][data-i="0"]', '200'); ok(await txt('#pred') !== before, 'typing a move changes the prediction');
   await p.fill('#plan [data-k="wt"][data-i="2"]', '200'); ok(/two adjacent/.test(await txt('#chk')), 'non-adjacent weights warned');
   await p.click('[data-a="best"]'); await p.click('#made'); ok(await p.$eval('#mvT [data-k="pl"][data-i="0"]', e => +e.value) < 0, 'move carried to next flight');
@@ -30,7 +33,7 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.click('#acNew'); await p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); const n = JSON.parse(JSON.stringify(o.ac.N123)); n.cfg.regimes = n.cfg.regimes.filter(r => r.name !== 'GND 20%'); n.cfg.regimes[0].weight = 1; delete n.cfg.gnd20; n.flights = []; o.ac.OLD = n; o.cur = 'OLD'; localStorage.setItem('hobo-flight', JSON.stringify(o)); });
   await p.reload(); ok(/GND 20%/.test(await txt('#ent')), 'older saved setup gains the 20% torque row');
   await p.selectOption('#gAt', 'GND 20%'); await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /under GND 20%/.test(document.querySelector('#msg').textContent)); ok(/GND 20% lateral/.test(await txt('#cV')) && !/GND lateral/.test(await txt('#cV')), 'ground runs can go under 20% torque');
-  await p.click('#demo'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
+  await p.click('#demo'); ok(!/No forward-speed/.test(await txt('#status')), 'forward speed present in the example'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
   await p.setViewportSize({ width: 390, height: 844 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways page scroll on a phone');
   ok(!errs.length, 'no page errors ' + errs.join('; ')); await b.close();
 })();

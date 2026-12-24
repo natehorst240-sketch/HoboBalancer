@@ -47,8 +47,22 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 { const fit = T.fit(cfg, [{ baseline: true, data: plant().read(0.02) }]), L = cfg.limits;
   const mv = { pl: [1, -1, 0, 0], tab: [0, 1.5, -1.5, 0], wt: [40, 25, 0, 0] }; let J = 0;
   T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.weight * (p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2); });
-  T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += 0.03 + 0.1 * (x / { pl: 4, tab: 8, wt: 400 }[c]) ** 2; }));
+  T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += (c === 'wt' && x > 0 ? 0.04 : 0.03) + 0.1 * (x / { pl: 4, tab: 8, wt: 400 }[c]) ** 2; }));
   ok(near(J, T.cost(cfg, fit, mv), 1e-6 * J), 'compiled cost matches direct sum: ' + J + ' ' + T.cost(cfg, fit, mv)); }
+
+// Fewest changes: each rung obeys its count, never gets worse, and matches trying every set.
+{ const inst = T.zeroMove(cfg); inst.wt = [30, 0, 0, 0];
+  for (let q = 0; q < 6; q++) {
+    const fit = T.fit(cfg, [{ baseline: true, data: plant().read(0.02) }]), L = T.ladder(cfg, fit, inst, use, 4), full = T.optimize(cfg, fit, inst, use);
+    ok(L.every((l, k) => T.count(l.move) <= k && (!k || l.cost <= L[k - 1].cost + 1e-9) && near(l.cost, T.cost(cfg, fit, l.move), 1e-9)), 'ladder counts and order');
+    ok(L.every(l => !T.checkMove(cfg, inst, l.move).some(w => !/net change/.test(w))), 'ladder obeys limits');
+    let one = Infinity; T.CTRLS.forEach(c => cfg.blades.forEach((_, i) => { const k = cfg.ctrl[c], hi = c === 'pl' ? k.maxMove : k.max; for (let x = c === 'wt' ? -inst.wt[i] : -hi; x <= hi - (c === 'wt' ? inst.wt[i] : 0); x += k.step) { const mv = T.zeroMove(cfg); mv[c][i] = x; if (!T.checkMove(cfg, inst, mv).some(w => !/net change/.test(w))) one = Math.min(one, T.cost(cfg, fit, mv)); } }));
+    ok(near(L[1].cost, one, 1e-6), 'best single change is the true best: ' + L[1].cost + ' ' + one);
+    const p = T.pickFewest(cfg, fit, L, full); ok(p === -1 || T.count(L[p].move) <= T.count(full.move), 'pick is no more work than the full move'); } }
+{ const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.15, 10] } } }]), L = T.ladder(cfg, fit, T.zeroMove(cfg), use, 4);
+  ok(T.pickFewest(cfg, fit, L, T.optimize(cfg, fit, T.zeroMove(cfg), use)) === 0, 'within limits means no change'); ok(!T.inFlight(fit), 'hover is not forward flight'); }
+{ const mv = T.zeroMove(cfg); mv.pl[1] = 1; mv.tab[1] = -1; mv.tab[2] = -1; ok(T.opposed(cfg, mv).map(b => b.name).join() === 'BLD A', 'opposing tab and pitch link found'); }
+{ const now = [{ kind: 'track', regime: 'GND 20%', mean: [0, 0.1, 0, -0.1] }, { kind: 'track', regime: 'HOV', mean: [0, 0, 0.1, -0.1] }]; ok(near(T.trackShift(now, 'GND 20%', 'HOV')[1], -0.1, 1e-9) && T.trackShift(now, 'GND', 'HOV') === null, 'blade shift ground to hover'); }
 
 // Track matters: with balance already good and one blade high, it still proposes a track move.
 { const data = {}; cfg.regimes.forEach(r => { data[r.name] = { vert: [0.05, 10], track: [0.7, 0, 0, 0] }; });

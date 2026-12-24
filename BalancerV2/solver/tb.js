@@ -21,7 +21,7 @@
     const lat = () => ({ pl: unk(0.03), tab: unk(0.02), wt: known(320, 340, 0.4) });
     const vert = fwd => ({ pl: unk(0.05), tab: fwd ? known(8, 340, 0.4) : unk(0.02), wt: unk(0.0005) });
     const trk = fwd => ({ pl: { gain: 0.12, sd: 0.03, src: 'doc' }, tab: { gain: 0, sd: fwd ? 0.05 : 0.02, src: 'guess' }, wt: { gain: 0, sd: 0.0002, src: 'guess' } });
-    const reg = (name, fwd, tasks) => ({ name, weight: 1, tasks, seed: { lat: lat(), vert: vert(fwd), track: trk(fwd) } });
+    const reg = (name, fwd, tasks) => ({ name, weight: 1, fwd, tasks, seed: { lat: lat(), vert: vert(fwd), track: trk(fwd) } });
     return {
       name: 'A109',
       // Names are positions, not particular blades (AN-MV2-A109 fig. 5-7, and the operator).
@@ -146,7 +146,7 @@
       });
       out.scale[g] = best.s;
       best.rs.forEach(r => {
-        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
+        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight, fwd: !!r.reg.fwd, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
         out.score.push(...r.score);
       });
     });
@@ -170,6 +170,8 @@
   // (E|v|^2 is |mean|^2 + variance), an extra charge for being over a limit, and a small price for
   // work. The expected-square part is exactly quadratic in the move, so it is reduced once to
   // c + g'u + u'Qu and only the over-limit charge needs the per-channel means.
+  // True once any forward speed has a vibration reading; the 407 procedure needs one to diagnose.
+  T.inFlight = fit => fit.channels.some(c => c.have && c.fwd && c.weight > 0 && c.kind !== 'track');
   T.compileCost = function (cfg, fit) {
     const n = cfg.blades.length, N = 3 * n, L = cfg.limits;
     const unit = (...ix) => { const m = T.zeroMove(cfg); ix.forEach(i => { m[T.CTRLS[Math.floor(i / n)]][i % n] += 1; }); return m; };
@@ -196,7 +198,7 @@
         if (over > 0) J += c.w * 4 * over * over;
       }
       for (let k = 0; k < 3; k++) {
-        let sum = 0; for (let i = 0; i < n; i++) { const x = u[k * n + i]; sum += x; if (x) J += 0.03 + 0.1 * (x / size[k]) ** 2; }
+        let sum = 0; for (let i = 0; i < n; i++) { const x = u[k * n + i]; sum += x; if (x) J += (k === 2 && x > 0 ? 0.04 : 0.03) + 0.1 * (x / size[k]) ** 2; } // removing weight is preferred to adding it
         // Moving all blades together does nothing for track or 1/rev but shifts autorotation RPM.
         if (k < 2) J += 4 * (sum / n / size[k]) ** 2;
       }
@@ -215,51 +217,105 @@
     return o;
   }
 
+  // The adjustable amounts for one choice of weight blades, and the move that choice forces.
+  function setup(cfg, installed, use, ws) {
+    const n = cfg.blades.length, at = { pl: 0, tab: n, wt: 2 * n }, vars = [], u = new Array(3 * n).fill(0);
+    T.CTRLS.forEach(c => {
+      if (!use[c]) return;
+      const k = cfg.ctrl[c], add = (i, lo, hi) => vars.push({ c, i, at: at[c] + i, lo, hi, step: k.step });
+      for (let i = 0; i < n; i++) {
+        let now = (installed[c] && +installed[c][i]) || 0;
+        if (c === 'wt') now = Math.max(0, now); // a negative total only means the starting weights were never entered
+        if (c === 'pl') add(i, -k.maxMove, k.maxMove);
+        else if (c === 'tab') add(i, Math.min(0, -k.max - now), Math.max(0, k.max - now));
+        else if (ws.free.includes(i)) add(i, -now, Math.max(0, k.max - now));
+        else if (ws.clear && now) u[at.wt + i] = -now;
+      }
+    });
+    return { vars, u };
+  }
+  // Improve u in place over `vars` by single and paired steps; returns its cost.
+  function search(J_, vars, u) {
+    let J = J_(u);
+    const attempt = ch => {
+      const old = ch.map(([v]) => u[v.at]);
+      ch.forEach(([v, x]) => { u[v.at] = Math.min(v.hi, Math.max(v.lo, x)); });
+      const j = J_(u);
+      if (j < J - 1e-9) { J = j; return true; }
+      ch.forEach(([v], q) => { u[v.at] = old[q]; });
+      return false;
+    };
+    for (const m of [32, 16, 8, 4, 2, 1, 1]) for (let it = 0; it < 40; it++) {
+      let hit = false;
+      vars.forEach(v => {
+        if (m * v.step > v.hi - v.lo) return;
+        for (const s of [-1, 1]) hit = attempt([[v, u[v.at] + s * m * v.step]]) || hit;
+        if (u[v.at]) hit = attempt([[v, 0]]) || hit;
+      });
+      if (!hit) for (let a = 0; a < vars.length; a++) for (let b = a + 1; b < vars.length; b++) {
+        const p = vars[a], q = vars[b]; if (m * p.step > p.hi - p.lo || m * q.step > q.hi - q.lo) continue;
+        for (const s of [-1, 1]) for (const t of [-1, 1]) hit = attempt([[p, u[p.at] + s * m * p.step], [q, u[q.at] + t * m * q.step]]) || hit;
+      }
+      if (!hit) break;
+    }
+    return J;
+  }
+  const unflat = (u, n) => ({ pl: u.slice(0, n), tab: u.slice(n, 2 * n), wt: u.slice(2 * n) });
+
   // Best installable move. use: {pl, tab, wt} booleans. installed: hardware on the aircraft now.
   T.optimize = function (cfg, fit, installed, use) {
-    const n = cfg.blades.length, J_ = T.compileCost(cfg, fit), at = { pl: 0, tab: n, wt: 2 * n }; let best = null;
+    const J_ = T.compileCost(cfg, fit); let best = null;
     weightSets(cfg, use.wt).forEach(ws => {
-      const vars = [], mv = T.zeroMove(cfg);
-      T.CTRLS.forEach(c => {
-        if (!use[c]) return;
-        const k = cfg.ctrl[c];
-        for (let i = 0; i < n; i++) {
-          let now = (installed[c] && +installed[c][i]) || 0;
-          if (c === 'wt') now = Math.max(0, now); // a negative total only means the starting weights were never entered
-          if (c === 'pl') vars.push({ c, i, lo: -k.maxMove, hi: k.maxMove, step: k.step });
-          else if (c === 'tab') vars.push({ c, i, lo: Math.min(0, -k.max - now), hi: Math.max(0, k.max - now), step: k.step });
-          else if (ws.free.includes(i)) vars.push({ c, i, lo: -now, hi: Math.max(0, k.max - now), step: k.step });
-          else if (ws.clear) mv.wt[i] = -now;
-        }
-      });
-      const u = flat(mv);
-      vars.forEach(v => { v.at = at[v.c] + v.i; });
-      let J = J_(u);
-      const attempt = ch => {
-        const old = ch.map(([v]) => u[v.at]);
-        ch.forEach(([v, x]) => { u[v.at] = Math.min(v.hi, Math.max(v.lo, x)); });
-        const j = J_(u);
-        if (j < J - 1e-9) { J = j; return true; }
-        ch.forEach(([v], q) => { u[v.at] = old[q]; });
-        return false;
-      };
-      for (const m of [32, 16, 8, 4, 2, 1, 1]) for (let it = 0; it < 40; it++) {
-        let hit = false;
-        vars.forEach(v => {
-          if (m * v.step > v.hi - v.lo) return;
-          for (const s of [-1, 1]) hit = attempt([[v, u[v.at] + s * m * v.step]]) || hit;
-          if (u[v.at]) hit = attempt([[v, 0]]) || hit;
-        });
-        if (!hit) for (let a = 0; a < vars.length; a++) for (let b = a + 1; b < vars.length; b++) {
-          const p = vars[a], q = vars[b]; if (m * p.step > p.hi - p.lo || m * q.step > q.hi - q.lo) continue;
-          for (const s of [-1, 1]) for (const t of [-1, 1]) hit = attempt([[p, u[p.at] + s * m * p.step], [q, u[q.at] + t * m * q.step]]) || hit;
-        }
-        if (!hit) break;
-      }
-      if (!best || J < best.cost - 1e-9) best = { move: { pl: u.slice(0, n), tab: u.slice(n, 2 * n), wt: u.slice(2 * n) }, cost: J };
+      const { vars, u } = setup(cfg, installed, use, ws), J = search(J_, vars, u);
+      if (!best || J < best.cost - 1e-9) best = { move: unflat(u, cfg.blades.length), cost: J };
     });
     return best;
   };
+
+  // One change = one kind of adjustment on one blade.
+  T.count = m => flat(m).filter(x => Math.abs(x) > 1e-9).length;
+
+  // Best move using at most 1, 2 .. most changes: the "maximum number of adjustments" steps of the
+  // Bell 407 MM ch. 18 procedure. Every pair is tried; from three on, the best WIDE sets so far are
+  // extended. o[0] is no change; o[k] is never worse than o[k - 1].
+  const WIDE = 10;
+  T.ladder = function (cfg, fit, installed, use, most) {
+    const n = cfg.blades.length, J_ = T.compileCost(cfg, fit), z = new Array(3 * n).fill(0), out = [{ move: unflat(z, n), cost: J_(z) }];
+    for (let k = 1; k <= most; k++) out.push(out[0]);
+    const keep = (u, J) => { for (let k = u.filter(x => x).length; k <= most; k++) if (J < out[k].cost - 1e-9) out[k] = { move: unflat(u.slice(), n), cost: J }; };
+    weightSets(cfg, use.wt).forEach(ws => {
+      const { vars, u } = setup(cfg, installed, use, ws), forced = u.filter(x => x).length;
+      if (forced) keep(u, J_(u));
+      let beam = [{ u, on: [] }];
+      for (let k = forced + 1; k <= most; k++) {
+        const seen = new Set(), next = [];
+        beam.forEach(b => vars.forEach((v, vi) => {
+          if (b.on.includes(vi)) return;
+          const on = b.on.concat(vi).sort((p, q) => p - q), key = on.map(i => vars[i].at).join();
+          if (seen.has(key)) return;
+          seen.add(key);
+          const w = b.u.slice(), J = search(J_, on.map(i => vars[i]), w); keep(w, J); next.push({ u: w, on, J });
+        }));
+        next.sort((p, q) => p.J - q.J); beam = k === forced + 1 ? next : next.slice(0, WIDE);
+      }
+    });
+    return out;
+  };
+
+  // Channels over their limit after a move, by the predicted value.
+  T.over = (cfg, ps, room) => ps.filter(p => p.weight > 0 && (p.kind === 'track' ? p.spread > cfg.limits.track * (room || 1) : p.level > cfg.limits.vib * (room || 1)));
+  // How many changes to make: the fewest predicted to bring everything inside `room` of its limit;
+  // failing that, the fewest that get 90% of what the full move would. -1 = full move. 0.75 and 90%
+  // are our choices: with assumed installation error in simulation, 0.75 reached limits as often as
+  // the full move with about a third fewer changes.
+  T.pickFewest = function (cfg, fit, ladder, full, room) {
+    room = room || 0.75; if (!T.over(cfg, T.predict(cfg, fit, null)).length) return 0;
+    const J0 = ladder[0].cost, bad = m => T.over(cfg, T.predict(cfg, fit, m), room).length, k = ladder.findIndex(l => !bad(l.move));
+    return k >= 0 || !bad(full.move) ? k : ladder.findIndex(l => J0 - l.cost >= 0.9 * (J0 - full.cost));
+  };
+  // Blades where the tab and pitch link go opposite ways, which the 407 procedure treats as a sign
+  // that fewer changes would do.
+  T.opposed = (cfg, m) => cfg.blades.filter((_, i) => m.pl[i] * m.tab[i] < 0);
 
   // Rule breaks in a move, whoever proposed it.
   T.checkMove = function (cfg, installed, move) {
@@ -277,6 +333,11 @@
     return w;
   };
 
+  // Each blade's height change from one regime to the other, or null unless both have track.
+  T.trackShift = function (now, from, to) {
+    const g = r => now.find(p => p.kind === 'track' && p.regime === r), a = g(from), b = g(to);
+    return a && b ? b.mean.map((h, i) => h - a.mean[i]) : null;
+  };
   // Learned coefficient next to its starting value.
   T.coefficients = function (cfg, fit) {
     const o = [];
