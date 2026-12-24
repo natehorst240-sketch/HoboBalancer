@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HoboBalancer Track and Balance</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4L28 28M28 4L4 28' stroke='%23257de0' stroke-width='6'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%230b6e4f'/%3E%3C/svg%3E">
 <style>
-  :root { color-scheme:light; --bg:#f4f5f7; --card:#fff; --ink:#191919; --mute:#5d6673; --line:#d9dde3; --acc:#0b6e4f; --on:#fff; --warn:#b3261e; --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --crit:#dc3c3d; }
-  @media (prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#101214; --card:#191919; --ink:#efefef; --mute:#a0a8b3; --line:#33383f; --acc:#5dd39e; --on:#10201a; --warn:#ff8a80; --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; } }
+  :root { color-scheme:light; --bg:#f4f5f7; --card:#fff; --ink:#191919; --mute:#5d6673; --line:#d9dde3; --acc:#0b6e4f; --on:#fff; --warn:#b3261e; --s1:#257de0; --blue:#1f6fd6; --red:#d3302f; --white:#fff; --yellow:#f5c400; --edge:#4a5058; --c1:#6a08ba; --c2:#e950cd; --c3:#813c0f; --crit:#dc3c3d; }
+  @media (prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#101214; --card:#191919; --ink:#efefef; --mute:#a0a8b3; --line:#33383f; --acc:#5dd39e; --on:#10201a; --warn:#ff8a80; --s1:#338ced; --blue:#3f8cf0; --red:#e5484d; --edge:transparent; --c1:#8044cb; --c2:#ef5cb1; --c3:#7f6b00; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
   header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
@@ -28,6 +29,38 @@
   .grid { display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); margin-top:10px; } .grid svg { max-width:440px; } .vals td,.vals th { padding:3px 10px 3px 0; border:0; } .vals i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; } .key i.bar { border-radius:2px; width:18px; height:8px; vertical-align:0; }
   .big b { display:block; font-size:40px; line-height:1.15; } .res { font-size:22px; font-weight:700; } .pass { color:var(--acc); } .fail { color:var(--warn); } #autoC input, #tlL, #tlP { width:130px; } #tlF g[role=button] > :not(:first-child) { pointer-events:none; } #tlF g[role=button]:focus-visible { outline:2px solid var(--s1); }
   #tip { position:fixed; pointer-events:none; background:var(--ink); color:var(--card); padding:5px 8px; border-radius:6px; font-size:13px; display:none; z-index:9; } summary { cursor:pointer; font-weight:600; }
+  main, header { max-width:1440px; margin:auto }
+  header { align-items:center; padding:20px 20px 10px }
+  h1,h2 { letter-spacing:-.035em; font-size:21px }
+  .card { padding:clamp(12px,2vw,26px); border-radius:16px; box-shadow:0 4px 16px #14274a06 }
+  #ent { width:100%; border-collapse:separate; border-spacing:0 }
+  #ent td:first-child,#ent th:first-child { position:sticky; left:0; background:var(--card); z-index:1 }
+  #ent td { padding:6px 4px }
+  #ent input { width:100%; min-width:72px; font-size:16px; font-variant-numeric:tabular-nums; background:transparent }
+  #ent :is(td,th):is(:nth-child(2),:nth-child(4),:nth-child(6)) { border-left:1px solid var(--line); padding-left:12px }
+  #ent tr:focus-within td,#plan .chosen { background:color-mix(in srgb,var(--s1) 10%,var(--card)) }
+  #ent small { display:block; color:var(--mute); padding-left:8px }
+  #ent input.high { color:var(--warn); font-weight:700 }
+  .work { display:grid; gap:24px; align-items:start; margin:18px 0 }
+  .work>* { min-width:0 }
+  @media(min-width:1080px){ .work {grid-template-columns:minmax(0,5fr) minmax(0,6fr)} }
+  .visual { background:var(--bg); border-radius:14px; padding:16px }
+  .visual h3 { margin:0 0 6px; font-size:17px }
+  #rotor svg { max-width:360px; margin:auto }
+  #rotor [data-blade] { cursor:pointer }
+  #rotor [data-blade]:is(:hover,:focus) path { stroke:var(--s1); stroke-width:3 }
+  #profile table { width:100%; font-variant-numeric:tabular-nums }
+  #profile td { padding:9px 5px }
+  @media(max-width:600px){ .visual { padding:12px 10px } #profile :is(td,th) { padding:8px 3px; font-size:12.5px } #profile td { white-space:normal } #tlE label, #tlE select { max-width:100% } }
+  .rail { position:relative; background:var(--line); height:4px; margin:10px 6px 6px }
+  .rail i,.rail b,.rail em { position:absolute; transform:translateX(-50%) }
+  .rail i,.rail b { width:12px; height:12px; top:-4px; border:2px solid var(--ink); background:var(--bg); border-radius:50% }
+  .rail b { background:currentColor; width:8px; height:8px; top:-2px; border:0 }
+  .rail em { height:16px; top:-6px; border-left:1px dashed var(--crit) }
+  .orientation { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; font-weight:650; padding:12px; border-block:1px solid var(--line) }
+  .dab { display:inline-block; width:13px; height:13px; border-radius:3px; border:1px solid var(--mute); margin-right:6px; vertical-align:-1px }
+  .orientation > :first-child { text-align:left } .orientation > :last-child { text-align:right } .orientation small { display:block; font-weight:400; color:var(--mute) }
+  @media(min-width:900px){ .wheel {grid-template-columns: minmax(0,1fr) minmax(0,1fr)} .wheel>aside {position:sticky;top:16px} }
 </style>
 </head>
 <body>
@@ -43,7 +76,7 @@
     <h2>Set up the aircraft</h2>
     <p class="mute">Working on <b id="who"></b>.</p><div class="row"><button id="acNew">Add aircraft</button></div>
     <h3>Track unit</h3><div class="row" id="tu" role="group" aria-label="Track unit"><button data-u="mm">Millimeters</button><button data-u="in">Inches</button></div><p class="mute">Match your MicroVib tracking screen. You can switch at any time; saved readings convert.</p>
-    <h3>Which blade is which</h3><p class="mute" id="where"></p><p class="mute">Give each blade a mark you can see on the aircraft, such as a colour or serial number. It shows beside the name in every move.</p><div class="row" id="marks"></div>
+    <h3>Which blade is which</h3><p class="mute" id="where"></p><p class="mute">Pick each blade's color as painted on the aircraft; the order is not standard. You can also add a mark such as a serial number. Both show beside the name in every move.</p><div class="row" id="marks"></div>
     <h3>Installed now</h3><p class="mute">What is on the aircraft today, so weight and tab limits are right.</p><div class="scroll"><table id="inst"></table></div>
     <p class="mute" style="margin-top:8px">If the tach reference moves to another blade, or blades change position, update these and start the next flight as a new starting point.</p>
     <div class="row"><button class="go" id="next">Next: enter a flight</button></div>
@@ -58,11 +91,12 @@
   <div class="pane" id="p-balance">
   <section class="card">
     <h2 id="entT">Enter a flight</h2>
-    <p class="mute">Leave blank anything you did not measure. Track is each blade's height, up positive, against any reference. The MicroVib screen shows heights only as bars, so importing the saved .TRK is more exact than reading them off.</p>
-    <p class="mute">GND is flat pitch; GND 20% is collective raised to about 20% torque. Keep them in their own rows, because they respond differently. Flat-pitch lateral counts for half in the recommendation; flat-pitch track counts in full.</p>
+    <p>Enter IPS and phase in degrees using the MicroVib convention. Leave unmeasured fields blank.</p>
+    <details><summary>Track and ground run notes</summary><p class="mute">Leave blank anything you did not measure. Track is each blade's height, up positive, against any reference. The MicroVib screen shows heights only as bars, so importing the saved .TRK is more exact than reading them off.</p>
+    <p class="mute">GND is flat pitch; GND 20% is collective raised to about 20% torque. Keep them in their own rows, because they respond differently. Flat-pitch lateral counts for half in the recommendation; flat-pitch track counts in full.</p></details>
     <div class="row"><label>Import MicroVib .HST or .TRK<input type="file" id="mv" accept=".hst,.HST,.trk,.TRK"></label><label id="gBox">GND LT runs were made at<select id="gAt"><option value="GND">flat pitch</option><option value="GND 20%">about 20% torque</option></select></label><button id="demo">Load simulated example</button></div>
     <div id="trk"></div>
-    <div class="scroll"><table id="ent"></table></div>
+    <p class="mute" id="entryHint"></p><div class="scroll"><table id="ent"></table></div>
     <h3>Moves made since the previous flight</h3>
     <label class="in"><input type="checkbox" id="base">New starting point: a new job, or something else was changed (blade, damper, sensor). Keeps what was learned, does not compare with the last flight.</label>
     <div class="scroll" id="mvBox" style="margin-top:6px"><table id="mvT"></table><p class="mute">Pitch link + raises the blade (lengthen). Tab + is up. Weight + is added, − is removed.</p></div>
@@ -75,18 +109,22 @@
     <p class="mute">★ is the fewest changes predicted to bring everything comfortably inside limits, or to get most of the gain when that is not possible. One change is one adjustment on one blade.</p>
     <div class="row" id="alts" role="group" aria-label="Number of changes"></div>
     <details><summary>Limit it to one kind of adjustment</summary><div class="row" id="kinds" role="group" aria-label="Kind of move"></div></details>
-    <ul class="do" id="doList"></ul>
+    <div class="work"><div><div id="rotor"></div><ul class="do" id="doList"></ul>
     <h3>Try your own numbers</h3>
     <p class="mute">Edit any box; the predictions below follow.</p>
     <div class="scroll"><table id="plan"></table></div>
     <div id="chk"></div>
     <div class="row"><button class="go" id="made">I made this move</button><button id="zero">Set all to zero</button></div>
+    </div><aside class="visual"><h3>Flight profile</h3>
+    <p class="mute">Last saved flight · ○ Now → ● Predicted · Dashed line marks the limit. Red is over it. ↑ means getting worse.</p>
+    <div id="profile" class="scroll"></div><div id="trace"></div>
+    <p class="mute">Model estimates for reference only. Check uncertainty and aircraft limits before interpreting changes.</p></aside></div>
     <h3>Vibration, now and predicted</h3>
     <div class="key"><span><i style="border:2px solid var(--mute)"></i>Now</span><span><i style="background:var(--mute)"></i>Predicted, shaded area is the likely range</span><span class="mute">Dashed ring: limit</span></div>
     <div class="grid" id="cV"></div>
     <div id="polC"><h3>Which tab to bend</h3><div id="pairs"></div></div>
     <h3>Blade track, now and predicted</h3>
-    <div class="key"><span><i class="bar" style="border:2px solid var(--mute)"></i>Now</span><span><i class="bar" style="background:var(--s1)"></i>Predicted</span><span class="mute">Number above each blade: predicted height from the average, <span class="tu"></span></span></div>
+    <div class="key"><span><i class="bar" style="border:2px solid var(--mute)"></i>Now</span><span><i class="bar" style="background:var(--mute)"></i>Predicted, in the blade's color</span><span class="mute">Number above each blade: predicted height from the average, <span class="tu"></span></span></div>
     <div class="grid" id="cS"></div>
     <details><summary>Numbers</summary><div class="scroll"><table id="pred"></table></div></details>
   </section>
@@ -118,14 +156,16 @@
     <p class="mute">TARGET is the blade with the tape on its <b>inboard</b> side, the one the tach reads. If you also put matching tape on the outboard side of the other blade, the tape you can see from here is on blade 2, not TARGET.</p>
     <div id="tlN"></div>
     <div class="row" id="tlO" role="group" aria-label="Where to correct"></div>
-    <div id="tlF"></div>
+    <div class="orientation"><span>← 90°<small>9 o’clock</small></span><span>↑ 360°<small>TARGET</small></span><span>270° →<small>3 o’clock</small></span></div>
+    <div class="work wheel"><div id="tlF"></div><aside class="visual">
+    <h3 id="location"></h3><p class="mute">Left-side view · Wheel positions are physical locations. The instrument phase is a separate measurement.</p>
     <div class="key"><span><i style="background:var(--acc)"></i>Add</span><span><i style="background:var(--warn)"></i>Remove</span><span><i style="background:#fff;border:1px solid var(--mute)"></i>On now, grams</span><span><i style="background:transparent;border:2px solid #e8501f;border-radius:50%"></i>Weight point</span></div>
     <p class="mute">Wheel weights go in the 12 small holes at the rim, not the large holes nearer the center. The 360 hole is the one in line with the TARGET blade.</p>
     <p class="mute">Hub weights go on the two short ends of the hub. They come in small, medium and large. 15, 20 and 25 g are estimates, so weigh yours. Each end always has one of the three. Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
     <div id="tlE" class="row"></div>
     <ul class="do" id="tlD"></ul>
     <div id="tlC"></div>
-    <div class="row" id="tlG"><button class="go" id="tlK">I made this move</button><button id="tlZ">Set all to zero</button></div>
+    <div class="row" id="tlG"><button class="go" id="tlK">I made this move</button><button id="tlZ">Set all to zero</button></div></aside></div>
   </section>
   <section class="card" id="tlV"><h2>Vibration, now and predicted</h2><div class="grid" id="tlQ"></div></section>
   <section class="card"><h2>Tail rotor runs</h2><div class="scroll"><table id="tlH"></table></div><div class="row"><button id="tlU">Reopen last run</button></div></section>
@@ -172,10 +212,13 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const f = (x, d) => { const s = (+x).toFixed(d); return +s === 0 ? (0).toFixed(d) : s; }, sg = x => (x > 0 ? '+' : '') + String(Math.round(x * 100) / 100).replace('-', '−');
   // Blade names are positions (AN-MV2-A109 fig. 5-7), so show the owner's own mark beside them.
-  const bn = b => esc(b.name) + (b.mark ? ` (${esc(b.mark)})` : '');
+  // Blades are painted blue, red, white and yellow in no standard order, so each is set in Setup. Until
+  // then a blade is gray. A color typed as the mark counts.
+  const PAINT = ['blue', 'red', 'white', 'yellow'], paint = b => (PAINT.includes(b.color) ? b.color : b.color === '' ? '' : ((b.mark || '').match(/\b(blue|red|white|yellow)\b/i) || [''])[0].toLowerCase()), hue = b => (paint(b) ? `var(--${paint(b)})` : '#8b929b');
+  const bn = b => { const p = paint(b), m = b.mark || '', t = [p && !m.toLowerCase().includes(p) ? p : '', m].filter(Boolean).join(', '); return esc(b.name) + (t ? ` (${esc(t)})` : ''); };
   // Track is stored in inches everywhere; these convert for the screen only.
   const tu = () => (S.tu === 'in' ? 'in' : 'mm'), tk = () => (S.tu === 'in' ? 1 : 25.4), ft = x => f(x * tk(), S.tu === 'in' ? 2 : 1), tv = x => +(x * tk()).toFixed(3);
-  const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, SER = ['--s1', '--s2', '--s3', '--s4'];
+  const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, CON = ['--c1', '--c2', '--c3']; // flight conditions; never a blade color
   const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = cfg.amm = cfg.tabTrk = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
   let canStore = true, S = load(), fit, now, plan, alt = 'auto', opts = {};
   // 18 numbers per tail rotor move, 16 before the hub ends were added; saves from before the tab have no tail at all.
@@ -232,8 +275,19 @@
     const c = C(), d = A().draft, edit = editing();
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
     const get = (r, k, i) => { const v = d.data[r] && d.data[r][k] && d.data[r][k][i]; return v == null ? '' : k === 'track' ? tv(v) : v; };
-    $('ent').innerHTML = `<tr><th>Condition</th><th>Lateral IPS</th><th>Phase</th><th>Vertical IPS</th><th>Phase</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
-    $('ent').querySelectorAll('input').forEach(x => { x.oninput = () => { const r = c.regimes[+x.dataset.r].name, k = x.dataset.k; d.data[r] = d.data[r] || {}; d.data[r][k] = d.data[r][k] || (k === 'track' ? c.blades.map(() => null) : [null, null]); d.data[r][k][+x.dataset.i] = x.value === '' ? null : k === 'track' ? +x.value / tk() : +x.value; x.classList.remove('bad'); save(); }; });
+    $('ent').innerHTML = `<tr><th>Condition</th><th>Lateral IPS</th><th>Phase °</th><th>Vertical IPS</th><th>Phase °</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
+    const prev = A().flights[(edit < 0 ? A().flights.length : edit) - 1];
+    $('entryHint').textContent = prev ? 'Previous flight shown below each reading. Red IPS values exceed the configured limit.' : 'Red IPS values exceed the configured limit.';
+    $('ent').querySelectorAll('input').forEach(x => {
+      const {r,k,i} = x.dataset, old = prev?.data[c.regimes[r].name]?.[k]?.[i];
+      if (old != null) {
+        const small = document.createElement('small');
+        small.textContent = 'Prev ' + (k === 'track' ? ft(old) : old + (+i ? '°' : ''));
+        x.after(small);
+      }
+      const flag = () => x.classList.toggle('high', k !== 'track' && +i === 0 && +x.value > c.limits.vib);
+      flag();
+      x.oninput = () => { const r = c.regimes[+x.dataset.r].name, k = x.dataset.k; d.data[r] = d.data[r] || {}; d.data[r][k] = d.data[r][k] || (k === 'track' ? c.blades.map(() => null) : [null, null]); d.data[r][k][+x.dataset.i] = x.value === '' ? null : k === 'track' ? +x.value / tk() : +x.value; x.classList.remove('bad'); flag(); save(); }; });
     $('gBox').style.display = c.regimes.some(r => r.name === 'GND 20%') && c.regimes.some(r => r.name === 'GND') ? '' : 'none'; $('gAt').value = S.gnd === 'GND 20%' ? S.gnd : 'GND';
     $('where').textContent = c.bladeNote || '';
     const first = edit === 0 || (edit < 0 && !A().flights.length);
@@ -298,10 +352,104 @@
     if (plan.pl.some(x => x)) $('chk').innerHTML += '<p class="mute">This moves a pitch link, so the autorotation RPM check is required afterwards. It has its own tab.</p>';
     if (plan.tab.some(x => Math.abs(x) > 1)) $('chk').innerHTML += '<p class="warn">⚠ The manual bends tabs 0.5° to 1° at a time. Treat a larger tab move as the direction and rough total: make the first step, fly it and enter the readings, so the page learns what a degree really does.</p>';
     const bolt = c.ctrl.wt.bolt; if (bolt) installed().wt.forEach((x, i) => { if (x + plan.wt[i] > bolt) $('chk').innerHTML += `<p class="mute">${bn(c.blades[i])} ends at ${f(x + plan.wt[i], 0)} g: split it between bolts, ${bolt} g maximum on each.</p>`; });
+    drawOverview(c, after);
     $('cV').innerHTML = polars(now, after); tabPairs();
     $('cS').innerHTML = tracks(now.filter(p => p.kind === 'track'), after.filter(p => p.kind === 'track'));
     $('pred').innerHTML = `<tr><th>Condition</th><th>Item</th><th>Now</th><th>Predicted</th><th>Likely ±</th><th>Limit</th><th></th></tr>` + after.map((p, i) => { const q = now[i], t = p.kind === 'track', a = t ? p.spread : p.level, L = t ? c.limits.track : c.limits.vib; return `<tr><td>${esc(p.regime)}</td><td>${KN[p.kind]}${t ? ' spread, ' + tu() : ', IPS'}</td><td>${t ? ft(q.spread) : f(q.level, 3) + ' @ ' + f(q.phase, 0) + '°'}</td><td>${t ? ft(a) : f(a, 3) + ' @ ' + f(p.phase, 0) + '°'}</td><td>${t ? ft(p.sd) : f(p.sd, 3)}</td><td>${t ? tv(L) : L}</td><td>${a > L ? '<span class="warn">⚠ over</span>' : '✓ within'}${p.stale ? ', from an earlier flight' : ''}</td></tr>`; }).join('');
     tips();
+  }
+  let solo = -1; // blade singled out on the track chart, kept while numbers are edited
+  function drawOverview(c, after) {
+    const rows = c.regimes.map(r => ['lat','vert','track'].map(k =>
+      after.findIndex(p => p.regime === r.name && p.kind === k)));
+    const limits = [c.limits.vib, c.limits.vib, c.limits.track];
+    const all = now.concat(after);
+    const vib = Math.max(.001, c.limits.vib * 1.25, ...all.map(p => p.level || 0));
+    const spread = Math.max(.001, c.limits.track * 1.25, ...all.map(p => p.spread || 0));
+    function comparison(i, k) {
+      if (i < 0) return '<td class="mute">—</td>';
+      const track = k === 2, key = track ? 'spread' : 'level';
+      const a = now[i][key], b = after[i][key], fmt = track ? ft : v => f(v, 2);
+      const pos = v => 100 * v / (track ? spread : vib);
+      // Red is for over the limit. A rise only gets an arrow once it is worth noticing.
+      const over = b > limits[k], worse = b - a > 0.05 * limits[k];
+      return `<td><span>${fmt(a)} → </span><strong class="${over ? 'warn' : ''}">${fmt(b)}${worse ? ' ↑' : ''}</strong>
+        <div class="rail" aria-hidden="true" style="color:var(${over ? '--warn' : '--acc'})">
+          <em style="left:${pos(limits[k])}%"></em><i style="left:${pos(a)}%"></i><b style="left:${pos(b)}%"></b>
+        </div>${after[i].stale ? '<small>Earlier flight</small>' : ''}</td>`;
+    }
+    $('profile').innerHTML = `<table><tr><th>Condition</th><th>Lateral IPS</th><th>Vertical IPS</th><th>Spread ${tu()}</th></tr>` +
+      rows.map((row,j) => `<tr><td>${esc(c.regimes[j].name)}</td>${row.map(comparison).join('')}</tr>`).join('') + '</table>';
+
+    // Keep the physical view specific to the documented A109 positions.
+    const ref = T.defaultConfig();
+    const known = c.name === ref.name && c.bladeNote === ref.bladeNote && c.blades.length === 4 &&
+      c.blades.every((b,i) => b.angle === ref.blades[i].angle && b.name === ref.blades[i].name);
+    const color = i => hue(c.blades[i]);
+    const locations = [[274,47],[274,265],[86,265],[86,47]];
+    $('rotor').innerHTML = known ? `<svg viewBox="0 0 360 310" role="group" aria-label="Main rotor seen from above">
+      <circle cx="180" cy="155" r="127" fill="var(--bg)" stroke="var(--line)" stroke-dasharray="4 4"/>
+      <path d="M180 60 C134 66 142 151 159 185 L175 255 L152 261 V267 H208 V261 L185 255 L201 185 C218 151 226 66 180 60Z" fill="var(--line)" stroke="var(--mute)"/>
+      <path d="M154 100 Q180 68 206 100 L200 111 Q180 101 160 111Z" fill="var(--mute)"/>
+      <text x="180" y="19" text-anchor="middle">NOSE ↑</text>
+      ${c.blades.map((b,i) => {
+        const [x,y] = locations[i], active = T.CTRLS.some(k => plan[k][i]);
+        return `<g data-blade="${i}" role="button" tabindex="0" aria-label="Edit ${bn(b)}">
+          <g transform="translate(180 155) rotate(${45+b.angle})">
+            <path d="M-5 0 L-6 -32 L-10 -42 L-10 -126 H10 L8 -42 L5 -32 L5 0Z" fill="${color(i)}" stroke="var(--ink)" stroke-width="${active ? 2.2 : 1}"/>
+            <path d="M-9 -115 H9 M-9 -109 H9" stroke="#23272e" stroke-opacity=".45" stroke-width="3"/>
+            <circle cy="-26" r="4" fill="var(--card)" stroke="var(--ink)"/>
+          </g><text class="v" x="${x}" y="${y}" text-anchor="middle" font-weight="700">${esc(b.name)}${active ? ' •' : ''}</text></g>`;
+      }).join('')}
+      <circle cx="180" cy="155" r="15" fill="var(--card)" stroke="var(--mute)" stroke-width="5"/>
+      <circle cx="180" cy="155" r="6" fill="var(--ink)"/></svg>
+      <p class="mute">View from above with pickup over interrupter. Select a blade to edit. Dots mark proposed changes. ${c.blades.every(paint) ? 'Colors are your blade colors from Setup.' : '<b>Gray blades have no color set.</b> Set them in Setup.'}</p>` : '';
+    $('rotor').querySelectorAll('[data-blade]').forEach(g => {
+      const select = () => {
+        const i = +g.dataset.blade;
+        const k = T.CTRLS.find(k => plan[k][i]) || 'pl';
+        $('plan').querySelector(`[data-i="${i}"][data-k="${k}"]`).focus();
+      };
+      g.onclick = select;
+      g.onkeydown = e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); select(); } };
+    });
+    $('plan').onfocusin = e => $('plan').querySelectorAll('tr').forEach(row =>
+      [...row.cells].forEach((cell,i) => cell.classList.toggle('chosen', i === +e.target.dataset.i + 1)));
+
+    const h = Math.max(.001, ...all.filter(p => p.kind === 'track').flatMap(p => p.mean.map(Math.abs)));
+    const x = j => 52 + 406 * j / Math.max(1, rows.length - 1);
+    function line(data,i,predicted) {
+      let prev = null, out = '';
+      rows.forEach((row,j) => {
+        const p = data[row[2]];
+        if (!p) { prev = null; return; }
+        const y = 100 - 74 * p.mean[i] / h;
+        // A dark edge keeps white and yellow visible on a light page.
+        const seg = (k, w) => `<line x1="${prev.x}" y1="${prev.y}" x2="${x(j)}" y2="${y}" stroke="${k}" stroke-width="${w}" stroke-dasharray="${predicted ? '5 4' : 'none'}"/>`;
+        if (prev) out += seg('var(--edge)', 4.2) + seg(color(i), 2.6);
+        out += `<circle cx="${x(j)}" cy="${y}" r="${predicted ? 4 : 6.6}" fill="var(--edge)"/><circle cx="${x(j)}" cy="${y}" r="${predicted ? 3 : 5}" stroke="${color(i)}" stroke-width="2" fill="${predicted ? color(i) : 'var(--card)'}"><title>${bn(c.blades[i])} · ${esc(p.regime)} · ${predicted ? 'Predicted' : 'Now'} ${ft(p.mean[i])} ${tu()}${p.stale ? ' (earlier flight)' : ''}</title></circle>`;
+        prev = {x:x(j),y};
+      });
+      return out;
+    }
+    // Name each line at its last measured point, pushed apart where they meet.
+    const ends = c.blades.map((b,i) => { const j = rows.map(row => !!now[row[2]]).lastIndexOf(true); return j < 0 ? null : { i, x:x(j) + 13, y:104 - 74 * now[rows[j][2]].mean[i] / h }; }).filter(Boolean).sort((a,b) => a.y - b.y);
+    ends.forEach((e,n) => { if (n) e.y = Math.max(e.y, ends[n-1].y + 15); });
+    const end = i => { const e = ends.find(q => q.i === i); return e ? `<text class="v" x="${e.x}" y="${e.y}" style="font-size:15px;font-weight:700">${esc(c.blades[i].name.replace('BLD ', '').slice(0,1))}</text>` : ''; };
+    $('trace').innerHTML = rows.some(row => row[2] >= 0) ? `<h3 style="margin-top:22px">Blade height from average · ${tu()}</h3>
+      <p class="mute">Solid now · Dashed prediction · Select a blade to isolate it</p>
+      <div class="row">${c.blades.map((b,i) => `<button data-series="${i}" aria-pressed="false" ><i class="dab" style="background:${color(i)}"></i>${bn(b)}</button>`).join('')}</div>
+      <svg viewBox="0 0 510 210" aria-label="Track across flight conditions">
+      ${[h,0,-h].map((v,i) => `<text y="${30+i*74}">${ft(v)}</text><path d="M45 ${26+i*74}H490" stroke="var(--line)"/>`).join('')}
+      ${rows.map((row,j) => `<text x="${x(j)}" y="199" text-anchor="middle">${esc(c.regimes[j].name)}</text>`).join('')}
+      ${c.blades.map((b,i) => `<g>${line(now,i,false)}${line(after,i,true)}${end(i)}</g>`).join('')}</svg>` : '';
+    const isolate = () => {
+      $('trace').querySelectorAll('button').forEach((b,i) => { b.setAttribute('aria-pressed', i === solo); b.classList.toggle('on', i === solo); });
+      $('trace').querySelectorAll('g').forEach((g,i) => g.style.opacity = solo >= 0 && i !== solo ? .08 : 1);
+    };
+    $('trace').querySelectorAll('button').forEach((b,i) => b.onclick = () => { solo = solo === i ? -1 : i; isolate(); });
+    if (solo >= c.blades.length) solo = -1;
+    isolate();
   }
   function tips() {
     document.querySelectorAll('[data-tip]').forEach(e => { e.onmousemove = ev => { const t = $('tip'); t.textContent = e.dataset.tip; t.style.display = 'block'; t.style.left = Math.min(ev.clientX + 12, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = ev.clientY + 14 + 'px'; }; e.onmouseleave = () => { $('tip').style.display = 'none'; }; });
@@ -313,8 +461,8 @@
     for (let r = st; r <= top; r += st) g += `<circle cx="${X}" cy="${Y}" r="${r / top * R}" fill="none" stroke="var(--line)"/><text x="${X + 3}" y="${Y - r / top * R - 2}">${f(r, 1)}</text>`;
     g += `<circle cx="${X}" cy="${Y}" r="${lim / top * R}" fill="none" stroke="var(--crit)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
     rim.forEach(([t, a]) => { const [x, y] = xy(top * 1.22, a); g += `<text class="v" x="${x}" y="${y + 5}" text-anchor="middle" style="font-size:15px;font-weight:700">${esc(t)}</text>`; });
-    n.forEach((p, i) => { const [x, y] = xy(p.level, p.phase), [u, v] = xy(q[i].level, q[i].phase), k = `var(${SER[i] || '--mute'})`; g += `<g data-tip="${esc(`${p.regime}: ${f(p.level, 2)} IPS at ${f(p.phase, 0)}° now, ${f(q[i].level, 2)} at ${f(q[i].phase, 0)}° predicted`)}"><circle cx="${u}" cy="${v}" r="${Math.min(q[i].sd / top * R, R)}" fill="${k}" opacity=".12"/><line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${k}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="5.5" fill="var(--card)" stroke="${k}" stroke-width="2.5"/><circle cx="${u}" cy="${v}" r="6" fill="${k}" stroke="var(--card)" stroke-width="1.5"/></g>`; });
-    return `<div><b>${title}</b><svg viewBox="0 0 340 336" role="img" aria-label="${title} vibration on a polar chart; the values follow">${g}</svg><table class="vals"><tr><th></th><th>Now</th><th>Predicted</th><th></th></tr>${n.map((p, i) => `<tr data-c="${esc(p.regime)}"><td><i style="background:var(${SER[i] || '--mute'})"></i>${esc(p.regime)}</td><td>${f(p.level, 2)}</td><td><b>${f(q[i].level, 2)}</b> IPS</td><td>${q[i].level > lim ? '<span class="warn">⚠ over</span>' : '✓'}</td></tr>`).join('')}</table><p class="mute">${note}</p></div>`;
+    n.forEach((p, i) => { const [x, y] = xy(p.level, p.phase), [u, v] = xy(q[i].level, q[i].phase), k = `var(${CON[i] || '--mute'})`; g += `<g data-tip="${esc(`${p.regime}: ${f(p.level, 2)} IPS at ${f(p.phase, 0)}° now, ${f(q[i].level, 2)} at ${f(q[i].phase, 0)}° predicted`)}"><circle cx="${u}" cy="${v}" r="${Math.min(q[i].sd / top * R, R)}" fill="${k}" opacity=".12"/><line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${k}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="5.5" fill="var(--card)" stroke="${k}" stroke-width="2.5"/><circle cx="${u}" cy="${v}" r="6" fill="${k}" stroke="var(--card)" stroke-width="1.5"/></g>`; });
+    return `<div><b>${title}</b><svg viewBox="0 0 340 336" role="img" aria-label="${title} vibration on a polar chart; the values follow">${g}</svg><table class="vals"><tr><th></th><th>Now</th><th>Predicted</th><th></th></tr>${n.map((p, i) => `<tr data-c="${esc(p.regime)}"><td><i style="background:var(${CON[i] || '--mute'})"></i>${esc(p.regime)}</td><td>${f(p.level, 2)}</td><td><b>${f(q[i].level, 2)}</b> IPS</td><td>${q[i].level > lim ? '<span class="warn">⚠ over</span>' : '✓'}</td></tr>`).join('')}</table><p class="mute">${note}</p></div>`;
   }
   // Vibration on polar charts, 12 o'clock up, phase clockwise. One chart per kind of correction, as in
   // the manual: weights for lateral, pitch links for hover vertical, tabs for forward flight. A blade
@@ -334,7 +482,7 @@
     if (!a.length) return '<p class="mute">No track measured.</p>';
     const c = C(), n = c.blades.length, L = 34, W = 340, H = 176, y0 = 90, hh = 62, w = (W - L) / n, big = Math.max(c.limits.track / 2, ...a.concat(b).flatMap(p => p.mean.map(Math.abs))) * tk() * 1.08, top = [0.25, 0.5, 1, 1.5, 2, 3, 5, 10, 15, 20, 30, 50].find(s => s >= big) || big, y = v => y0 - v * tk() / top * hh, D = tu() === 'in' ? 2 : 1;
     return a.map((p, i) => { const q = b[i]; let g = [top, 0, -top].map(v => `<text x="${L - 5}" y="${y0 - v / top * hh + 4}" text-anchor="end">${+v.toFixed(2)}</text>`).join('');
-      c.blades.forEach((d, k) => { const x = L + k * w; g += `<g data-tip="${esc(`${d.name}, ${p.regime}: ${sg(p.mean[k] * tk())} now, ${sg(q.mean[k] * tk())} ${tu()} predicted`)}"><rect x="${x + 2}" y="${y0 - hh}" width="${w - 4}" height="${2 * hh}" fill="var(--bg)" stroke="var(--line)"/><line x1="${x + 2}" x2="${x + w - 2}" y1="${y0}" y2="${y0}" stroke="var(--mute)" stroke-dasharray="2 3"/><rect x="${x + 7}" y="${y(p.mean[k]) - 4.5}" width="${w - 14}" height="9" rx="2" fill="none" stroke="var(--mute)" stroke-width="2"/><rect x="${x + 12}" y="${y(q.mean[k]) - 3}" width="${w - 24}" height="6" rx="1.5" fill="var(--s1)"/><text class="v" x="${x + w / 2}" y="${y0 - hh - 7}" text-anchor="middle">${q.mean[k] > 0 ? '+' : ''}${f(q.mean[k] * tk(), D).replace('-', '−')}</text><text class="v" x="${x + w / 2}" y="${H - 5}" text-anchor="middle">${esc(d.name)}</text></g>`; });
+      c.blades.forEach((d, k) => { const x = L + k * w; g += `<g data-tip="${esc(`${d.name}, ${p.regime}: ${sg(p.mean[k] * tk())} now, ${sg(q.mean[k] * tk())} ${tu()} predicted`)}"><rect x="${x + 2}" y="${y0 - hh}" width="${w - 4}" height="${2 * hh}" fill="var(--bg)" stroke="var(--line)"/><line x1="${x + 2}" x2="${x + w - 2}" y1="${y0}" y2="${y0}" stroke="var(--mute)" stroke-dasharray="2 3"/><rect x="${x + 7}" y="${y(p.mean[k]) - 4.5}" width="${w - 14}" height="9" rx="2" fill="none" stroke="var(--mute)" stroke-width="2"/><rect x="${x + 12}" y="${y(q.mean[k]) - 3}" width="${w - 24}" height="6" rx="1.5" fill="${hue(d)}" stroke="var(--edge)" stroke-width="1.2"/><text class="v" x="${x + w / 2}" y="${y0 - hh - 7}" text-anchor="middle">${q.mean[k] > 0 ? '+' : ''}${f(q.mean[k] * tk(), D).replace('-', '−')}</text><text class="v" x="${x + w / 2}" y="${H - 5}" text-anchor="middle">${esc(d.name)}</text></g>`; });
       return `<div data-c="${esc(p.regime)}"><b>${esc(p.regime)}</b> <span>spread ${ft(p.spread)} now, <b>${ft(q.spread)} ${tu()}</b> predicted ${q.spread > c.limits.track ? '<span class="warn">⚠ over</span>' : '✓'}</span><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Blade heights at ${esc(p.regime)}; the values are above each blade">${g}</svg></div>`; }).join('');
   }
   function tabPairs() {
@@ -425,6 +573,8 @@
     put('tlF', `<svg viewBox="-14 0 408 704" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs>${lg('gW', ['#dfe3e7', '#ffffff', '#f4f5f7', '#cfd4d9'])}${lg('gM', ['#7c838c', '#d5d9dd', '#aeb4bb', '#6d747d'])}${lg('gD', ['#3b4048', '#7a818a', '#3b4048'])}${lg('gP', ['#e3e6e9', '#b9bfc6'], 1)}<marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`);
     $('tlF').querySelectorAll('[data-s]').forEach(e => { const go = () => { tSel = +e.dataset.s; drawTail(); }; e.onclick = go; e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); $('tlF').querySelector(`[data-s="${tSel}"]`).focus(); } }; });
     const st = TL.stations[tSel], cur = on[tSel], pend = tPending(), opt = (z, v, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${hubName(z)}</option>`, sz = [0].concat(TL.hubSizes), list = sz.includes(cur) ? sz : sz.concat(cur), bolt = st.kind === 'bolt';
+    // Blade bolt and hub ends always carry weight, so zero there means not entered.
+    $('location').textContent = tName(st) + ' · ' + (st.kind !== 'wheel' && !cur ? 'weight not entered yet' : cur + ' g now → ' + (+((cur + tPlan[tSel]).toFixed(3))) + ' g proposed');
     put('tlE', `<label>Point<select id="tlI">${TL.stations.map((q, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(q))}</option>`).join('')}</select></label>` + (st.kind === 'hub'
       ? `<label>On now, g<select id="tlW">${list.map(z => opt(z, z, z === cur)).join('')}</select></label>${pend ? '' : `<label>Change to<select id="tlA"${cur ? '' : ' disabled'}>${(cur ? list.filter(z => z) : [0]).map(z => opt(z, z - cur, z - cur === tPlan[tSel])).join('')}</select></label>`}`
       : `<label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${bolt && !cur ? '' : cur}" placeholder="${bolt ? '5 to 16' : '0'}"></label>${pend ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"${bolt && !cur ? ' disabled' : ''}></label>`}`));
@@ -481,7 +631,11 @@
     const c = C(), n = installed();
     put('inst', '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + ['tab', 'wt'].map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>${c.blades.map((b, i) => `<td><input type="number" step="any" data-k="${k}" data-i="${i}" aria-label="Installed ${T.CTRL_NAMES[k]} ${esc(b.name)}" value="${n[k][i]}"></td>`).join('')}</tr>`).join(''));
     $('inst').querySelectorAll('input').forEach(x => { x.onchange = () => { const k = x.dataset.k, i = +x.dataset.i; A().start[k][i] += (+x.value || 0) - installed()[k][i]; plan = null; alt = 'auto'; save(); renderAll(); }; });
-    put('marks', c.blades.map((b, i) => `<label>${esc(b.name)}<input type="text" maxlength="20" style="width:130px" data-m="${i}" value="${esc(b.mark || '')}"></label>`).join(''));
+    put('marks', c.blades.map((b, i) => `<div><b><i class="dab" style="background:${hue(b)}"></i>${esc(b.name)}</b><div class="row"><label>Color<select data-c="${i}">${[''].concat(PAINT).map(p => `<option value="${p}"${p === paint(b) ? ' selected' : ''}>${p || 'not set'}</option>`).join('')}</select></label><label>Mark<input type="text" maxlength="20" style="width:110px" data-m="${i}" value="${esc(b.mark || '')}"></label></div></div>`).join(''));
+    $('marks').querySelectorAll('select').forEach(x => { x.onchange = () => {
+      // One blade per color: whoever had the new one takes this blade's old one.
+      const b = c.blades[+x.dataset.c], was = paint(b), o = c.blades.find(q => q !== b && x.value && paint(q) === x.value), set = (q, v) => { if (PAINT.includes((q.mark || '').trim().toLowerCase())) q.mark = ''; q.color = v; };
+      if (o) set(o, was); set(b, x.value); save(); renderAll(); }; });
     $('marks').querySelectorAll('input').forEach(x => { x.onchange = () => { c.blades[+x.dataset.m].mark = x.value.trim(); save(); renderAll(); }; });
     const F = [['limits.vib', 'Vibration limit, IPS'], ['limits.track', 'Track spread limit, ' + tu()], ['ctrl.pl.step', 'Pitch link step'], ['ctrl.pl.maxMove', 'Pitch link max per move'], ['ctrl.tab.step', 'Tab step, deg'], ['ctrl.tab.max', 'Tab max, ± deg'], ['ctrl.wt.step', 'Weight step, g'], ['ctrl.wt.max', 'Weight max per blade, g'], ['noise.vib', 'Reading repeatability, IPS'], ['noise.track', 'Track repeatability, ' + tu()]];
     const lk = p => (p.endsWith('.track') ? tk() : 1);
@@ -494,7 +648,7 @@
   }
   function setCfg(c) { try { check(c); if (A().flights.length && c.blades.length !== C().blades.length) throw new Error('blade count cannot change while there are flights'); } catch (e) { return say('Setup not applied: ' + e.message, true); } const a = A(), resized = c.blades.length !== C().blades.length; a.cfg = c; if (resized) { a.start = T.zeroMove(c); a.draft = { move: T.zeroMove(c), data: {}, baseline: true }; } plan = null; alt = 'auto'; save(); renderAll(); say('Setup applied.'); }
   $('cfgGo').onclick = () => { let c; try { c = JSON.parse($('cfg').value); } catch (e) { return say('Setup not applied: it is not valid JSON.', true); } setCfg(c); };
-  $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.gnd20 = d.amm = d.tabTrk = true; d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; }); setCfg(d); };
+  $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.gnd20 = d.amm = d.tabTrk = true; d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; if (o && o.color != null) b.color = o.color; }); setCfg(d); };
 
   // ---- files and aircraft ----
   $('ac').onchange = () => { S.cur = $('ac').value; plan = null; alt = 'auto'; save(); renderAll(); };
