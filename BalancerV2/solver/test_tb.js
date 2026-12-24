@@ -124,8 +124,11 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
   const f = TL.fit([{ baseline: true, level: 0.5, phase: 150, move: z }]), s = M2.solve([{ level: 0.5, phase: 150, sens: 16, tach: 120 }]); ok(near(s.mag, 8, 1e-6) && near(s.angle, 270, 1e-6), 'mv2 solution is 8 g at 270');
   ok(TL.predict(f, at(idx('wheel', 270), 8)).level < 0.002, 'the same weight cancels it here'); { const p = TL.predict(f, at(idx('wheel', 60), 6)), q = M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 6, 60); ok(near(p.level, q.level, 0.002) && near(p.phase, q.phase, 0.3), 'prediction agrees with mv2'); }
   ok(near(TL.predict(f, at(idx('bolt', 350), 1)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 4, 350).level, 0.002), 'a washer gram counts four times');
-  ok(near(TL.predict(f, at(idx('hub', 315), 2)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 3.4, 315).level, 0.002), 'hub end counts 1.7 times the wheel');
-  ok(TL.ladder(f, z, { wheel: true, bolt: true }).filter(Boolean).every(q => q.move.length === 18 && !q.move[16] && !q.move[17]), 'hub ends are never recommended');
+  ok(near(TL.predict(f, at(idx('hub', 315), 5)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 4, 315).level, 0.002), '5 g on a hub end is 0.25 IPS at the starting numbers');
+  ok(TL.ladder(f, z, { wheel: true, bolt: true, hub: true }).filter(Boolean).every(q => q.move.length === 18 && !q.move[16] && !q.move[17]), 'hub ends stay out until a weight is entered');
+  { const on = TL.zero(); on[16] = 15; on[17] = 20; const g = TL.fit([{ baseline: true, level: 0.5, phase: 105, move: z }]), t0 = Date.now(), all = TL.ladder(g, on, { wheel: true, bolt: true, hub: true }).filter(Boolean), ms = Date.now() - t0, only = TL.ladder(g, on, { hub: true }).filter(Boolean);
+    ok(only.length > 1 && only.every(q => [16, 17].every(i => TL.hubSizes.includes(on[i] + q.move[i])) && q.move.slice(0, 16).every(x => !x)), 'hub moves swap between the three sizes');
+    ok(all.every((q, n) => !only[n] || q.cost <= only[n].cost + 1e-12), 'every option together is never worse'); ok(TL.check(at(16, 18)).length === 1 && !TL.check(at(16, 25)).length, 'odd hub weight reported'); console.log('tail ladder with hub ends: ' + ms + ' ms'); }
   // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
   let done = 0, runs = 0, shorter = 0; const N = 40;
   for (let k = 0; k < N; k++) { const sens = 16 * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero(), log = [], mv = TL.zero();

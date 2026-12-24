@@ -284,7 +284,7 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
 
 - The long ends of the hub carry the blades; the short ends (threaded studs) carry hub weights
   (operator). The short ends measure 44 deg from the blade axis in a photo of the inboard face,
-  so about 315 and 135 in wheel numbers. Effect per gram and limit: unknown.
+  so about 315 and 135 in wheel numbers.
 - Installed, seen from the left: leading edges agree with clockwise rotation, and the wheel has
   twelve rim holes (two carried weight bolts) inside which are eight larger holes. It is marked 1
   and 2 on opposite sides; a third mark is not legible.
@@ -296,3 +296,6 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
   operator's figure for the blade bolts is 4; the solver keeps 4 until weighed runs decide.
 - Blade bolt angles confirmed by the operator for both blades: head 350 and nut 10 on blade 1
   (TARGET), head 170 and nut 190 on blade 2.
+- Operator, 2026-12-24: blade bolt ends 0.25 IPS per gram, 5 g minimum, 16 g maximum. Hub ends take a
+  small (15 g), medium (20 g) or large (25 g) weight, about 0.25 IPS per 5 g change. The radii above
+  would give the hub ends about a third of the blade bolts per gram rather than a fifth; unresolved.

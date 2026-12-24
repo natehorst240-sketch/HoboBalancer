@@ -121,7 +121,7 @@
     <div id="tlF"></div>
     <div class="key"><span><i style="background:var(--acc)"></i>Add</span><span><i style="background:var(--warn)"></i>Remove</span><span><i style="background:#fff;border:1px solid var(--mute)"></i>On now, grams</span><span><i style="background:transparent;border:2px solid #e8501f;border-radius:50%"></i>Weight point</span></div>
     <p class="mute">Wheel weights go in the 12 small holes at the rim, not the large holes nearer the center. The 360 hole is the one in line with the TARGET blade.</p>
-    <p class="mute">Hub weights go on the two short ends of the hub. Enter weight you put there and the page counts it, at about 1.7 times the wheel's effect per gram, estimated from photos. It never recommends weight there, because their limit is not known: check the maintenance manual.</p>
+    <p class="mute">Hub weights go on the two short ends of the hub. They come in small (15 g), medium (20 g) and large (25 g). Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
     <div id="tlE" class="row"></div>
     <ul class="do" id="tlD"></ul>
     <div id="tlC"></div>
@@ -132,7 +132,8 @@
   <section class="card"><details><summary>Limits and where they come from</summary><ul>
     <li>Wheel: 4 bolts at most, 25 g on each with its bolt and nut, 100 g in all. Bolt heads toward the hub. Weigh the bolt, nut and washers together. (AN-MV2-A109, page 6)</li>
     <li>Stop at 0.2 IPS or less. (AN-MV2-A109, page 6)</li>
-    <li>Blade bolts: 0 or 5 to 16 g under each end, and a gram there does four times what it does on the wheel. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
+    <li>Blade bolts: 0 or 5 to 16 g under each end, and a gram there changes about 0.25 IPS, four times what it does on the wheel. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
+    <li>Hub ends: one 15, 20 or 25 g weight each, about 0.25 IPS for every 5 g. This also came from you.</li>
     <li>Starting numbers of 16 g per IPS and 120° are MicroVib's. The page replaces them with what your runs show.</li></ul></details></section>
   </div>
 
@@ -352,12 +353,14 @@
   const tOn = () => { const t = tail(); return TL.stations.map((_, i) => Math.round((t.start[i] + t.runs.reduce((s, r) => s + r.move[i], 0) + t.draft.move[i]) * 10) / 10); };
   const tBlade = s => (s.blade ? 'blade 2' : 'TARGET blade'), tEnd = s => (s.end === 'head' ? 'bolt head, leading edge' : 'nut, trailing edge');
   const tName = s => (s.kind === 'wheel' ? `Wheel ${s.angle || 360}° (${TL.clock(s.angle)} o'clock)` : s.kind === 'hub' ? `Hub end ${s.angle}° (${s.angle === 315 ? 'upper right' : 'lower left'})` : `${tBlade(s)[0].toUpperCase() + tBlade(s).slice(1)}, ${tEnd(s)} (${s.angle}°)`);
-  const tMoves = m => m.map((g, i) => (g ? `<li><b style="min-width:0">${g > 0 ? 'Add' : 'Remove'} ${Math.abs(g)} g</b> ${g > 0 ? 'at' : 'from'} ${tName(TL.stations[i])}</li>` : '')).join('');
+  const hubName = g => (g ? `${{ 15: 'small ', 20: 'medium ', 25: 'large ' }[g] || ''}${g} g` : 'none');
+  // was: grams on each point before the move, to name a hub weight swap.
+  const tMoves = (m, was) => m.map((g, i) => (g && TL.stations[i].kind === 'hub' ? `<li><b style="min-width:0">${was[i] ? `Swap ${hubName(was[i])} for ${hubName(was[i] + g)}` : `Add ${hubName(g)}`}</b> at ${tName(TL.stations[i])}</li>` : g ? `<li><b style="min-width:0">${g > 0 ? 'Add' : 'Remove'} ${Math.abs(g)} g</b> ${g > 0 ? 'at' : 'from'} ${tName(TL.stations[i])}</li>` : '')).join('');
   const tPending = () => tail().draft.move.some(x => x);
   function renderTail() {
-    const t = tail(), d = t.draft, on = tOn(), first = !t.runs.length, last = t.runs[t.runs.length - 1], USE = { rec: ['Recommended', { wheel: true, bolt: true }], wheel: ['Wheel only', { wheel: true }], bolt: ['Blade bolts only', { bolt: true }] };
+    const t = tail(), d = t.draft, on = tOn(), first = !t.runs.length, last = t.runs[t.runs.length - 1], USE = { rec: ['Recommended', { wheel: true, bolt: true, hub: true }], wheel: ['Wheel only', { wheel: true }], bolt: ['Blade bolts only', { bolt: true }] }; if (on[16] || on[17]) USE.hub = ['Hub weights only', { hub: true }];
     $('tlT').textContent = `Tail rotor run ${t.runs.length + 1}`; $('tlL').value = d.level == null ? '' : d.level; $('tlP').value = d.phase == null ? '' : d.phase; $('tlB').checked = first || !!d.baseline; $('tlB').disabled = first;
-    $('tlM').innerHTML = tPending() ? `<p><b>Moved since the last run</b></p><ul class="do" style="font-size:15px">${tMoves(d.move)}</ul><div class="row"><button id="tlX">Undo this move</button></div>` : first ? '' : '<p class="mute">No move entered since the last run. If you moved weight, enter it in the picture below and tap "I made this move" first.</p>';
+    $('tlM').innerHTML = tPending() ? `<p><b>Moved since the last run</b></p><ul class="do" style="font-size:15px">${tMoves(d.move, on.map((x, i) => x - d.move[i]))}</ul><div class="row"><button id="tlX">Undo this move</button></div>` : first ? '' : '<p class="mute">No move entered since the last run. If you moved weight, enter it in the picture below and tap "I made this move" first.</p>';
     if ($('tlX')) $('tlX').onclick = () => { d.move = TL.zero(); tPlan = null; tAlt = 'auto'; save(); renderTail(); };
     tFit = t.runs.length ? TL.fit(t.runs) : null; tOpt = {};
     if (tFit && !tPending()) { Object.keys(USE).forEach(k => { tOpt[k] = TL.pick(tFit, TL.ladder(tFit, on, USE[k][1])); }); if (tAlt === 'auto') { tAlt = 'rec'; tPlan = null; } }
@@ -404,11 +407,12 @@
     $('tlF').innerHTML = `<svg viewBox="-14 0 408 704" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs>${lg('gW', ['#dfe3e7', '#ffffff', '#f4f5f7', '#cfd4d9'])}${lg('gM', ['#7c838c', '#d5d9dd', '#aeb4bb', '#6d747d'])}${lg('gD', ['#3b4048', '#7a818a', '#3b4048'])}${lg('gP', ['#e3e6e9', '#b9bfc6'], 1)}<marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`;
     $('tlF').querySelectorAll('[data-s]').forEach(e => { const go = () => { tSel = +e.dataset.s; drawTail(); }; e.onclick = go; e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); $('tlF').querySelector(`[data-s="${tSel}"]`).focus(); } }; });
     $('tlE').innerHTML = `<label>Point<select id="tlI">${TL.stations.map((s, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(s))}</option>`).join('')}</select></label><label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${on[tSel]}"></label>${tPending() ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"></label>`}`;
+    if (TL.stations[tSel].kind === 'hub') { const w = on[tSel], opt = (z, v, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${hubName(z)}</option>`, sz = [0].concat(TL.hubSizes), list = sz.includes(w) ? sz : sz.concat(w); $('tlW').outerHTML = `<select id="tlW">${list.map(z => opt(z, z, z === w)).join('')}</select>`; if ($('tlA')) { $('tlA').parentNode.firstChild.data = 'Change to'; $('tlA').outerHTML = `<select id="tlA">${list.map(z => opt(z, z - w, z - w === tPlan[tSel])).join('')}</select>`; } }
     $('tlI').onchange = () => { tSel = +$('tlI').value; drawTail(); };
     $('tlW').onchange = () => { if (!(+$('tlW').value >= 0)) return drawTail(); tail().start[tSel] += +$('tlW').value - tOn()[tSel]; tAlt = 'auto'; save(); renderTail(); };
     if ($('tlA')) $('tlA').onchange = () => { tPlan[tSel] = +$('tlA').value || 0; tAlt = ''; $('tlO').querySelectorAll('button').forEach(b => { b.className = ''; b.setAttribute('aria-pressed', 'false'); }); drawTail(); };
     const any = tPlan.some(x => x), p0 = tFit && TL.predict(tFit, TL.zero()), p = tFit && TL.predict(tFit, tPlan), show = tFit && !tPending();
-    $('tlD').innerHTML = tMoves(tPlan); $('tlG').style.display = any ? '' : 'none';
+    $('tlD').innerHTML = tMoves(tPlan, on); $('tlG').style.display = any ? '' : 'none';
     $('tlC').innerHTML = TL.check(on.map((x, i) => x + tPlan[i])).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join(''); $('tlV').style.display = show ? '' : 'none'; if (!show) return;
     const e = TL.effect(tFit);
     $('tlQ').innerHTML = polarCard('Tail rotor', [{ ...p0, regime: 'T/R BAL' }], [{ ...p, regime: 'T/R BAL' }], TL.limit, TL.stations.filter(s => s.kind === 'wheel' && s.angle % 90 === 0).map(s => [String(s.angle || 360), -e.tach - s.angle]), 'Bold numbers on the rim: adding weight at that wheel position moves the point that way.') + `<div><p>Hollow is now, solid is predicted, and the shaded area is the likely range.</p><p class="mute">${tFit.learned ? `Learned from your runs: about ${f(e.sens, 1)} g on the wheel per IPS, tach angle ${f(e.tach, 0)}°.` : 'Nothing learned yet: 16 g per IPS and 120° from MicroVib.'}</p></div>`; tips();
