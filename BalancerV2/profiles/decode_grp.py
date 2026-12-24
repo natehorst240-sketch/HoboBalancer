@@ -58,7 +58,8 @@ if __name__ == '__main__' and len(sys.argv) == 2:
 # 731H1.TRK (96 bytes): "A109" + regime "HOV VT" + 0x50 bytes of fields, mixed
 # 16-bit F16 and 32-bit values. 0x24 = blade count, C32 blade heights from 0x25 and lead-lag
 # from 0x41, each about the blade mean: both sets sum to zero in both files on hand. Order is blades
-# 1-4 = Target, A, B, C (confirmed by the operator); units need the MicroVib screen for the same record.
+# 1-4 = Target, A, B, C (confirmed by the operator); units are mm
+# (tracking screen reads MM to 0.01, the step these values have; not checked on the same record).
 # Decoder: solver/tb.js decodeTrk.
 # PLOT0093.SPC (860 bytes): 0x3c header ("A109", "DVA VT", F16 fields: 0x2a = FLOW 3 Hz,
 # 0x2e = FMAX 250 Hz, 0x32 = DELTA 1.25 Hz per bin, all three confirmed against MicroBase's

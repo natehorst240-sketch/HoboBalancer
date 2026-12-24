@@ -31,6 +31,7 @@
 <header>
   <h1>Track and balance</h1>
   <label>Aircraft<select id="ac"></select></label>
+  <label>Track unit<select id="tu"><option value="mm">mm</option><option value="in">inches</option></select></label>
   <button id="acNew">Add aircraft</button>
   <button id="exp">Save backup</button>
   <label>Load backup<input type="file" id="imp" accept=".json"></label>
@@ -39,7 +40,7 @@
   <p id="msg" class="mute" role="status" style="margin:0"></p>
   <section class="card">
     <h2 id="entT">Enter a flight</h2>
-    <p class="mute">Leave blank anything you did not measure. Track is each blade's height in inches, up positive, against any reference.</p>
+    <p class="mute">Leave blank anything you did not measure. Track is each blade's height, up positive, against any reference. The MicroVib screen shows heights only as bars, so importing the saved .TRK is more exact than reading them off.</p>
     <p class="mute" id="where"></p>
     <div class="row"><label>Import MicroVib .HST or .TRK<input type="file" id="mv" accept=".hst,.HST,.trk,.TRK"></label><button id="demo">Load simulated example</button></div>
     <div id="trk"></div>
@@ -61,8 +62,8 @@
     <div id="chk"></div>
     <div class="row"><button class="go" id="made">I made this move</button><button id="zero">Set all to zero</button></div>
     <div class="key" style="margin-top:16px"><span><i style="border:2px solid var(--mute)"></i>Now</span><span><i style="background:var(--s1)"></i>Predicted after the move, with likely range</span><span style="color:var(--mute)">Dashed line: limit</span></div>
-    <div class="two"><div><h3>Vibration by regime, IPS</h3><div id="cV"></div></div><div><h3>Track spread by regime, inches</h3><div id="cS"></div></div></div>
-    <h3>Blade heights through the flight, inches from the mean</h3>
+    <div class="two"><div><h3>Vibration by regime, IPS</h3><div id="cV"></div></div><div><h3>Track spread by regime, <span class="tu"></span></h3><div id="cS"></div></div></div>
+    <h3>Blade heights through the flight, <span class="tu"></span> from the mean</h3>
     <div class="key" id="bKey"></div>
     <div class="two"><div><p class="mute">Now</p><div id="cT0"></div></div><div><p class="mute">Predicted</p><div id="cT1"></div></div></div>
     <details><summary>Numbers</summary><div class="scroll"><table id="pred"></table></div></details>
@@ -82,7 +83,7 @@
     <h3>Installed now</h3><div class="scroll"><table id="inst"></table></div>
     <h3>Limits and steps</h3><div class="row" id="lim"></div>
     <h3>Regime importance</h3><p class="mute">1 is normal, 0 ignores the regime.</p><div class="row" id="wts"></div>
-    <details><summary>Edit the full aircraft setup (blades, regimes, starting effects)</summary><p class="mute">The A109 values marked "doc" come from the DSS app note or the .grp file. Those marked "guess" are placeholders, not published numbers: sd is how large the effect could plausibly be. Blade count can only change while there are no flights.</p><textarea id="cfg" rows="16" style="width:100%;font:12px/1.4 ui-monospace,monospace" spellcheck="false"></textarea><div class="row"><button id="cfgGo">Apply setup</button><button id="cfgDef">Restore A109 setup</button></div></details>
+    <details><summary>Edit the full aircraft setup (blades, regimes, starting effects)</summary><p class="mute">Track values here are always in inches. The A109 values marked "doc" come from the DSS app note or the .grp file. Those marked "guess" are placeholders, not published numbers: sd is how large the effect could plausibly be. Blade count can only change while there are no flights.</p><textarea id="cfg" rows="16" style="width:100%;font:12px/1.4 ui-monospace,monospace" spellcheck="false"></textarea><div class="row"><button id="cfgGo">Apply setup</button><button id="cfgDef">Restore A109 setup</button></div></details>
   </section>
   <p class="mute">Decision aid only. The aircraft maintenance manual and approved data govern every limit, adjustment and return to service.</p>
 </main>
@@ -97,6 +98,8 @@
   const f = (x, d) => { const s = (+x).toFixed(d); return +s === 0 ? (0).toFixed(d) : s; }, sg = x => (x > 0 ? '+' : '') + String(Math.round(x * 100) / 100).replace('-', '−');
   // Blade names are positions (AN-MV2-A109 fig. 5-7), so show the owner's own mark beside them.
   const bn = b => esc(b.name) + (b.mark ? ` (${esc(b.mark)})` : '');
+  // Track is stored in inches everywhere; these convert for the screen only.
+  const tu = () => (S.tu === 'in' ? 'in' : 'mm'), tk = () => (S.tu === 'in' ? 1 : 25.4), ft = x => f(x * tk(), S.tu === 'in' ? 2 : 1), tv = x => +(x * tk()).toFixed(3);
   const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, SER = ['--s1', '--s2', '--s3', '--s4'];
   const newAc = () => { const cfg = T.defaultConfig(); return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
   let canStore = true, S = load(), fit, now, plan, alt = 'best', edit = -1, opts = {};
@@ -125,9 +128,9 @@
   function renderEntry() {
     const c = C(), d = A().draft;
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
-    const get = (r, k, i) => { const v = d.data[r] && d.data[r][k] && d.data[r][k][i]; return v == null ? '' : v; };
-    $('ent').innerHTML = `<tr><th>Regime</th><th>Lateral IPS</th><th>Phase</th><th>Vertical IPS</th><th>Phase</th>${c.blades.map(b => `<th>${bn(b)} in</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
-    $('ent').querySelectorAll('input').forEach(x => { x.oninput = () => { const r = c.regimes[+x.dataset.r].name, k = x.dataset.k; d.data[r] = d.data[r] || {}; d.data[r][k] = d.data[r][k] || (k === 'track' ? c.blades.map(() => null) : [null, null]); d.data[r][k][+x.dataset.i] = x.value === '' ? null : +x.value; x.classList.remove('bad'); save(); }; });
+    const get = (r, k, i) => { const v = d.data[r] && d.data[r][k] && d.data[r][k][i]; return v == null ? '' : k === 'track' ? tv(v) : v; };
+    $('ent').innerHTML = `<tr><th>Regime</th><th>Lateral IPS</th><th>Phase</th><th>Vertical IPS</th><th>Phase</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
+    $('ent').querySelectorAll('input').forEach(x => { x.oninput = () => { const r = c.regimes[+x.dataset.r].name, k = x.dataset.k; d.data[r] = d.data[r] || {}; d.data[r][k] = d.data[r][k] || (k === 'track' ? c.blades.map(() => null) : [null, null]); d.data[r][k][+x.dataset.i] = x.value === '' ? null : k === 'track' ? +x.value / tk() : +x.value; x.classList.remove('bad'); save(); }; });
     $('where').textContent = c.bladeNote || '';
     const first = edit === 0 || (edit < 0 && !A().flights.length);
     $('base').checked = first || !!d.baseline; $('base').disabled = first; $('base').onchange = () => { d.baseline = $('base').checked; $('mvBox').style.display = d.baseline ? 'none' : ''; save(); };
@@ -158,7 +161,7 @@
   function renderRec() {
     const c = C(); $('recC').style.display = now.length ? '' : 'none'; if (!now.length) return;
     const o = over(now), noT = !now.some(p => p.kind === 'track'), last = A().flights[A().flights.length - 1], miss = c.regimes.filter(r => r.weight > 0 && !last.data[r.name]).map(r => r.name);
-    $('status').innerHTML = `<p><b>${o.length ? `${o.length} of ${now.length} measured items are over limits.` : `Everything measured is within limits (${c.limits.vib} IPS, ${c.limits.track} in). No move is needed.`}</b></p>` + (noT ? '<p class="warn">No blade track entered, so this is based on vibration only.</p>' : '') + (miss.length ? `<p class="mute">Not flown last time: ${miss.map(esc).join(', ')}. The effect of a move there is only checked if it was measured earlier in this job.</p>` : '');
+    $('status').innerHTML = `<p><b>${o.length ? `${o.length} of ${now.length} measured items are over limits.` : `Everything measured is within limits (${c.limits.vib} IPS, ${tv(c.limits.track)} ${tu()} spread). No move is needed.`}</b></p>` + (noT ? '<p class="warn">No blade track entered, so this is based on vibration only.</p>' : '') + (miss.length ? `<p class="mute">Not flown last time: ${miss.map(esc).join(', ')}. The effect of a move there is only checked if it was measured earlier in this job.</p>` : '');
     $('alts').innerHTML = Object.keys(ALTS).map(k => { const n = over(T.predict(c, fit, opts[k])).length; return `<button data-a="${k}" class="${k === alt ? 'on' : ''}" aria-pressed="${k === alt}">${ALTS[k][0]}<br><span class="mute">${T.isZero(opts[k]) ? 'no move helps' : n ? n + ' over limits after' : 'all within limits after'}</span></button>`; }).join('');
     $('alts').querySelectorAll('button').forEach(b => { b.onclick = () => { alt = b.dataset.a; plan = JSON.parse(JSON.stringify(opts[alt])); renderRec(); }; });
     moveTable($('plan'), plan, () => { alt = ''; $('alts').querySelectorAll('button').forEach(b => { b.className = ''; b.setAttribute('aria-pressed', 'false'); }); renderPrediction(); });
@@ -172,26 +175,28 @@
     $('chk').innerHTML = (neg ? '<p class="warn">⚠ Installed weight is below zero on a blade. Correct "Installed now" before using a weight move.</p>' : '') + T.checkMove(c, installed(), plan).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
     const vib = k => k !== 'track';
     $('cV').innerHTML = dumbbell(now.filter(p => vib(p.kind)), after.filter(p => vib(p.kind)), 'level', c.limits.vib, 'IPS');
-    $('cS').innerHTML = dumbbell(now.filter(p => !vib(p.kind)), after.filter(p => !vib(p.kind)), 'spread', c.limits.track, 'in');
+    $('cS').innerHTML = dumbbell(now.filter(p => !vib(p.kind)), after.filter(p => !vib(p.kind)), 'spread', c.limits.track, tu());
     const t0 = now.filter(p => !vib(p.kind)), t1 = after.filter(p => !vib(p.kind)), top = Math.max(0.3, ...t0.concat(t1).flatMap(p => p.mean.map(Math.abs))) * 1.1;
     $('bKey').innerHTML = t0.length ? c.blades.map((b, i) => `<span><i style="background:var(${SER[i % 4]})"></i>${bn(b)}</span>`).join('') : ''; $('cT0').innerHTML = heights(t0, top); $('cT1').innerHTML = heights(t1, top);
-    $('pred').innerHTML = `<tr><th>Regime</th><th>Item</th><th>Now</th><th>Predicted</th><th>Likely ±</th><th>Limit</th><th></th></tr>` + after.map((p, i) => { const q = now[i], t = p.kind === 'track', a = t ? p.spread : p.level, L = t ? c.limits.track : c.limits.vib; return `<tr><td>${esc(p.regime)}</td><td>${KN[p.kind]}${t ? ' spread, in' : ', IPS'}</td><td>${t ? f(q.spread, 2) : f(q.level, 3) + ' @ ' + f(q.phase, 0) + '°'}</td><td>${t ? f(a, 2) : f(a, 3) + ' @ ' + f(p.phase, 0) + '°'}</td><td>${f(p.sd, t ? 2 : 3)}</td><td>${L}</td><td>${a > L ? '<span class="warn">⚠ over</span>' : '✓ within'}${p.stale ? ', from an earlier flight' : ''}</td></tr>`; }).join('');
+    $('pred').innerHTML = `<tr><th>Regime</th><th>Item</th><th>Now</th><th>Predicted</th><th>Likely ±</th><th>Limit</th><th></th></tr>` + after.map((p, i) => { const q = now[i], t = p.kind === 'track', a = t ? p.spread : p.level, L = t ? c.limits.track : c.limits.vib; return `<tr><td>${esc(p.regime)}</td><td>${KN[p.kind]}${t ? ' spread, ' + tu() : ', IPS'}</td><td>${t ? ft(q.spread) : f(q.level, 3) + ' @ ' + f(q.phase, 0) + '°'}</td><td>${t ? ft(a) : f(a, 3) + ' @ ' + f(p.phase, 0) + '°'}</td><td>${t ? ft(p.sd) : f(p.sd, 3)}</td><td>${t ? tv(L) : L}</td><td>${a > L ? '<span class="warn">⚠ over</span>' : '✓ within'}${p.stale ? ', from an earlier flight' : ''}</td></tr>`; }).join('');
     document.querySelectorAll('[data-tip]').forEach(e => { e.onmousemove = ev => { const t = $('tip'); t.textContent = e.dataset.tip; t.style.display = 'block'; t.style.left = Math.min(ev.clientX + 12, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = ev.clientY + 14 + 'px'; }; e.onmouseleave = () => { $('tip').style.display = 'none'; }; });
   }
   function dumbbell(a, b, key, lim, unit) {
     if (!a.length) return '<p class="mute">Not measured.</p>';
+    if (key === 'spread') { const k = tk(), m = p => ({ ...p, spread: p.spread * k, sd: p.sd * k }); a = a.map(m); b = b.map(m); lim *= k; }
+    const D = key === 'spread' && tu() === 'mm' ? 1 : 2;
     const W = 480, L = 104, R = 62, rh = 30, H = a.length * rh + 24, top = Math.max(lim * 1.25, ...a.map(p => p[key]), ...b.map(p => p[key] + p.sd)) * 1.04, x = v => L + v / top * (W - L - R);
-    const st = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5].find(s => top / s <= 6) || top / 4; let g = '';
+    const st = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50].find(s => top / s <= 6) || top / 4; let g = '';
     for (let v = 0; v <= top; v += st) g += `<line x1="${x(v)}" x2="${x(v)}" y1="0" y2="${H - 20}" stroke="var(--line)"/><text x="${x(v)}" y="${H - 5}" text-anchor="middle">${+v.toFixed(2)}</text>`;
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Now and predicted by regime; the Numbers table has the same values">${g}<line x1="${x(lim)}" x2="${x(lim)}" y1="0" y2="${H - 20}" stroke="var(--crit)" stroke-width="1.5" stroke-dasharray="5 4"/>` + a.map((p, i) => { const y = i * rh + 15, q = b[i], u = p[key], v = q[key], n = p.regime + (p.kind === 'track' ? '' : ' ' + KN[p.kind]);
-      return `<g data-tip="${esc(`${n}: ${f(u, 2)} now, ${f(v, 2)} ± ${f(q.sd, 2)} ${unit} predicted`)}"><rect x="0" y="${y - 15}" width="${W}" height="${rh}" fill="transparent"/><text class="v" x="0" y="${y + 4}">${esc(n)}</text><line x1="${x(Math.max(0, v - q.sd))}" x2="${x(v + q.sd)}" y1="${y}" y2="${y}" stroke="var(--s1)" stroke-width="7" opacity=".28" stroke-linecap="round"/><line x1="${x(u)}" x2="${x(v)}" y1="${y}" y2="${y}" stroke="var(--mute)" stroke-width="1"/><circle cx="${x(u)}" cy="${y}" r="5" fill="var(--card)" stroke="var(--mute)" stroke-width="2"/><circle cx="${x(v)}" cy="${y}" r="5.5" fill="var(--s1)" stroke="var(--card)" stroke-width="1.5"/><text class="v" x="${W}" y="${y + 4}" text-anchor="end">${f(v, 2)}${v > lim ? ' ⚠' : ''}</text></g>`; }).join('') + '</svg>';
+      return `<g data-tip="${esc(`${n}: ${f(u, D)} now, ${f(v, D)} ± ${f(q.sd, D)} ${unit} predicted`)}"><rect x="0" y="${y - 15}" width="${W}" height="${rh}" fill="transparent"/><text class="v" x="0" y="${y + 4}">${esc(n)}</text><line x1="${x(Math.max(0, v - q.sd))}" x2="${x(v + q.sd)}" y1="${y}" y2="${y}" stroke="var(--s1)" stroke-width="7" opacity=".28" stroke-linecap="round"/><line x1="${x(u)}" x2="${x(v)}" y1="${y}" y2="${y}" stroke="var(--mute)" stroke-width="1"/><circle cx="${x(u)}" cy="${y}" r="5" fill="var(--card)" stroke="var(--mute)" stroke-width="2"/><circle cx="${x(v)}" cy="${y}" r="5.5" fill="var(--s1)" stroke="var(--card)" stroke-width="1.5"/><text class="v" x="${W}" y="${y + 4}" text-anchor="end">${f(v, D)}${v > lim ? ' ⚠' : ''}</text></g>`; }).join('') + '</svg>';
   }
   function heights(ps, top) {
     if (!ps.length) return '<p class="mute">No track measured.</p>';
     const W = 480, H = 200, L = 40, x = i => ps.length < 2 ? (W + L) / 2 : L + 24 + i * (W - L - 48) / (ps.length - 1), y = v => 88 - v / top * 80, n = ps[0].mean.length; let g = '';
-    [-1, -0.5, 0, 0.5, 1].forEach(k => { const v = k * top / 1.1; g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${f(v, 2)}</text>`; });
+    [-1, -0.5, 0, 0.5, 1].forEach(k => { const v = k * top / 1.1; g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${ft(v)}</text>`; });
     ps.forEach((p, i) => { g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(p.regime)}</text>`; });
-    for (let k = 0; k < n; k++) g += `<polyline fill="none" stroke="var(${SER[k % 4]})" stroke-width="2" points="${ps.map((p, i) => x(i) + ',' + y(p.mean[k])).join(' ')}"/>` + ps.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.mean[k])}" r="4.5" fill="var(${SER[k % 4]})" stroke="var(--card)" stroke-width="2" data-tip="${esc(`${C().blades[k].name}, ${p.regime}: ${sg(p.mean[k])} in`)}"/>`).join('');
+    for (let k = 0; k < n; k++) g += `<polyline fill="none" stroke="var(${SER[k % 4]})" stroke-width="2" points="${ps.map((p, i) => x(i) + ',' + y(p.mean[k])).join(' ')}"/>` + ps.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.mean[k])}" r="4.5" fill="var(${SER[k % 4]})" stroke="var(--card)" stroke-width="2" data-tip="${esc(`${C().blades[k].name}, ${p.regime}: ${sg(p.mean[k] * tk())} ${tu()}`)}"/>`).join('');
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Blade height by regime">${g}</svg>`;
   }
   $('made').onclick = () => { if (edit >= 0) return say('Finish or cancel editing the flight first.', true); const d = A().draft; d.move = JSON.parse(JSON.stringify(plan)); d.baseline = false; save(); renderEntry(); say('Move carried into the next flight. Correct it there if what you installed was different, then enter the new readings.'); $('entT').scrollIntoView({ behavior: 'smooth' }); };
@@ -201,7 +206,7 @@
   const moveText = m => T.CTRLS.map(k => { const p = C().blades.map((b, i) => (m[k][i] ? `${esc(b.name)} ${sg(m[k][i])}` : '')).filter(Boolean); return p.length ? `${T.CTRL_NAMES[k]} ${esc(C().ctrl[k].unit)}: ${p.join(', ')}` : ''; }).filter(Boolean).join('<br>') || 'none';
   function renderLog() {
     const c = C(), fl = A().flights;
-    $('log').innerHTML = fl.length ? `<tr><th>#</th><th>Date</th><th>Moves before it</th>${c.regimes.map(r => `<th>${esc(r.name)}</th>`).join('')}<th></th></tr>` + fl.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(String(x.when).slice(0, 10))}</td><td>${x.baseline ? 'starting point' : moveText(x.move)}</td>${c.regimes.map(r => { const d = x.data[r.name] || {}, t = d.track && Math.max(...d.track) - Math.min(...d.track); return `<td>${[d.lat && `L ${f(d.lat[0], 2)}`, d.vert && `V ${f(d.vert[0], 2)}`, d.track && `T ${f(t, 2)}`].filter(Boolean).join('<br>') || '–'}</td>`; }).join('')}<td><button data-e="${i}">Edit</button> <button data-d="${i}">Delete</button></td></tr>`).join('') : '<tr><td>No flights yet.</td></tr>';
+    $('log').innerHTML = fl.length ? `<tr><th>#</th><th>Date</th><th>Moves before it</th>${c.regimes.map(r => `<th>${esc(r.name)}</th>`).join('')}<th></th></tr>` + fl.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(String(x.when).slice(0, 10))}</td><td>${x.baseline ? 'starting point' : moveText(x.move)}</td>${c.regimes.map(r => { const d = x.data[r.name] || {}, t = d.track && Math.max(...d.track) - Math.min(...d.track); return `<td>${[d.lat && `L ${f(d.lat[0], 2)}`, d.vert && `V ${f(d.vert[0], 2)}`, d.track && `T ${ft(t)}`].filter(Boolean).join('<br>') || '–'}</td>`; }).join('')}<td><button data-e="${i}">Edit</button> <button data-d="${i}">Delete</button></td></tr>`).join('') : '<tr><td>No flights yet.</td></tr>';
     $('log').querySelectorAll('[data-e]').forEach(b => { b.onclick = () => { edit = +b.dataset.e; const x = JSON.parse(JSON.stringify(fl[edit])); A().draft = { move: x.move, data: x.data, baseline: !!x.baseline }; renderEntry(); $('entT').scrollIntoView({ behavior: 'smooth' }); }; });
     $('log').querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { if (!confirm(`Delete flight ${+b.dataset.d + 1}? The moves logged with it also come off the installed totals.`)) return; fl.splice(+b.dataset.d, 1); if (fl[0]) { fl[0].baseline = true; fl[0].move = T.zeroMove(c); } edit = -1; plan = null; alt = 'best'; save(); renderAll(); }; });
   }
@@ -210,9 +215,9 @@
     if (!s.length) { $('scN').textContent = 'After the first move is flown, each prediction is compared here with what was measured.'; $('sc').innerHTML = ''; } else {
       const v = s.filter(x => x.kind !== 'track'), rms = (a, g) => Math.sqrt(a.reduce((t, x) => t + g(x) ** 2, 0) / a.length), e = rms(v, x => d(x.pred, x.actual)), b = rms(v, x => d(x.before, x.actual));
       $('scN').textContent = (v.length ? `Across ${v.length} vibration predictions the typical miss is ${f(e, 3)} IPS; assuming the move did nothing would have missed by ${f(b, 3)}. ${e < b ? '' : 'The model is not yet beating that, so treat the recommendation with caution. '}` : '') + (fit.scale.vib >= 3 || fit.scale.track >= 3 ? 'Readings scatter much more than normal: check for an unlogged change, a loose sensor, or worn parts. Ranges have been widened.' : '');
-      $('sc').innerHTML = '<tr><th>Flight</th><th>Regime</th><th>Item</th><th>Before</th><th>Predicted</th><th>Measured</th><th></th></tr>' + s.map(x => { const t = x.kind === 'track', g = a => (t ? f(sp(a), 2) + ' in' : `${f(Math.hypot(...a), 3)} @ ${f(M.mod360(Math.atan2(a[1], a[0]) * 180 / Math.PI), 0)}°`); return `<tr><td>${x.flight + 1}</td><td>${esc(x.regime)}</td><td>${KN[x.kind]}</td><td>${g(x.before)}</td><td>${g(x.pred)}</td><td>${g(x.actual)}</td><td>${x.z > 2.5 ? '<span class="warn">⚠ surprise: check the logged move and readings</span>' : 'within its likely range'}</td></tr>`; }).join('');
+      $('sc').innerHTML = '<tr><th>Flight</th><th>Regime</th><th>Item</th><th>Before</th><th>Predicted</th><th>Measured</th><th></th></tr>' + s.map(x => { const t = x.kind === 'track', g = a => (t ? ft(sp(a)) + ' ' + tu() : `${f(Math.hypot(...a), 3)} @ ${f(M.mod360(Math.atan2(a[1], a[0]) * 180 / Math.PI), 0)}°`); return `<tr><td>${x.flight + 1}</td><td>${esc(x.regime)}</td><td>${KN[x.kind]}</td><td>${g(x.before)}</td><td>${g(x.pred)}</td><td>${g(x.actual)}</td><td>${x.z > 2.5 ? '<span class="warn">⚠ surprise: check the logged move and readings</span>' : 'within its likely range'}</td></tr>`; }).join('');
     }
-    $('co').innerHTML = '<tr><th>Regime</th><th>Item</th><th>Adjustment</th><th>Effect per unit</th><th>±</th><th>MicroVib terms</th><th>Basis</th></tr>' + T.coefficients(C(), fit).map(r => { const u = C().ctrl[r.ctrl].unit, t = r.kind === 'track', e = t ? r.gain : r.effect, big = Math.abs(e) > r.sd; return `<tr><td>${esc(r.regime)}</td><td>${KN[r.kind]}</td><td>${T.CTRL_NAMES[r.ctrl]}</td><td>${big ? `${f(e, r.ctrl === 'wt' ? 5 : 3)} ${t ? 'in' : 'IPS'}/${esc(u)}` : 'not known'}</td><td>${f(r.sd, r.ctrl === 'wt' ? 5 : 3)}</td><td>${!t && big ? `SENS ${f(1 / e, 1)}, TACH ${f(r.tach, 0)}` : ''}</td><td>${r.kept < 0.5 ? 'learned' : r.kept < 0.9 ? 'partly learned' : r.src === 'doc' ? 'published start' : 'placeholder'}</td></tr>`; }).join('');
+    $('co').innerHTML = '<tr><th>Regime</th><th>Item</th><th>Adjustment</th><th>Effect per unit</th><th>±</th><th>MicroVib terms</th><th>Basis</th></tr>' + T.coefficients(C(), fit).map(r => { const u = C().ctrl[r.ctrl].unit, t = r.kind === 'track', kk = t ? tk() : 1, e = (t ? r.gain : r.effect) * kk, sd = r.sd * kk, big = Math.abs(e) > sd; return `<tr><td>${esc(r.regime)}</td><td>${KN[r.kind]}</td><td>${T.CTRL_NAMES[r.ctrl]}</td><td>${big ? `${f(e, r.ctrl === 'wt' ? 5 : 3)} ${t ? tu() : 'IPS'}/${esc(u)}` : 'not known'}</td><td>${f(sd, r.ctrl === 'wt' ? 5 : 3)}</td><td>${!t && big ? `SENS ${f(1 / e, 1)}, TACH ${f(r.tach, 0)}` : ''}</td><td>${r.kept < 0.5 ? 'learned' : r.kept < 0.9 ? 'partly learned' : r.src === 'doc' ? 'published start' : 'placeholder'}</td></tr>`; }).join('');
   }
   function renderSetup() {
     const c = C(), n = installed();
@@ -220,10 +225,11 @@
     $('inst').querySelectorAll('input').forEach(x => { x.onchange = () => { const k = x.dataset.k, i = +x.dataset.i; A().start[k][i] += (+x.value || 0) - installed()[k][i]; plan = null; alt = 'best'; save(); renderAll(); }; });
     $('marks').innerHTML = c.blades.map((b, i) => `<label>${esc(b.name)}<input type="text" maxlength="20" style="width:130px" data-m="${i}" value="${esc(b.mark || '')}"></label>`).join('');
     $('marks').querySelectorAll('input').forEach(x => { x.onchange = () => { c.blades[+x.dataset.m].mark = x.value.trim(); save(); renderAll(); }; });
-    const F = [['limits.vib', 'Vibration limit, IPS'], ['limits.track', 'Track spread limit, in'], ['ctrl.pl.step', 'Pitch link step'], ['ctrl.pl.maxMove', 'Pitch link max per move'], ['ctrl.tab.step', 'Tab step, deg'], ['ctrl.tab.max', 'Tab max, ± deg'], ['ctrl.wt.step', 'Weight step, g'], ['ctrl.wt.max', 'Weight max per blade, g'], ['noise.vib', 'Reading repeatability, IPS'], ['noise.track', 'Track repeatability, in']];
+    const F = [['limits.vib', 'Vibration limit, IPS'], ['limits.track', 'Track spread limit, ' + tu()], ['ctrl.pl.step', 'Pitch link step'], ['ctrl.pl.maxMove', 'Pitch link max per move'], ['ctrl.tab.step', 'Tab step, deg'], ['ctrl.tab.max', 'Tab max, ± deg'], ['ctrl.wt.step', 'Weight step, g'], ['ctrl.wt.max', 'Weight max per blade, g'], ['noise.vib', 'Reading repeatability, IPS'], ['noise.track', 'Track repeatability, ' + tu()]];
+    const lk = p => (p.endsWith('.track') ? tk() : 1);
     const ref = p => { const a = p.split('.'), k = a.pop(); return [a.reduce((o, q) => o[q], c), k]; };
-    $('lim').innerHTML = F.map(([p, l]) => { const [o, k] = ref(p); return `<label>${l}<input type="number" step="any" style="width:130px" data-p="${p}" value="${o[k]}"></label>`; }).join('');
-    $('lim').querySelectorAll('input').forEach(x => { x.onchange = () => { const [o, k] = ref(x.dataset.p); if (!(+x.value > 0)) { x.value = o[k]; return say('That value must be above 0.', true); } o[k] = +x.value; plan = null; alt = 'best'; save(); renderAll(); }; });
+    $('lim').innerHTML = F.map(([p, l]) => { const [o, k] = ref(p); return `<label>${l}<input type="number" step="any" style="width:130px" data-p="${p}" value="${+(o[k] * lk(p)).toFixed(4)}"></label>`; }).join('');
+    $('lim').querySelectorAll('input').forEach(x => { x.onchange = () => { const [o, k] = ref(x.dataset.p); if (!(+x.value > 0)) { x.value = +(o[k] * lk(x.dataset.p)).toFixed(4); return say('That value must be above 0.', true); } o[k] = +x.value / lk(x.dataset.p); plan = null; alt = 'best'; save(); renderAll(); }; });
     $('wts').innerHTML = c.regimes.map((r, i) => `<label>${esc(r.name)}<input type="number" min="0" step="0.5" style="width:80px" data-w="${i}" value="${r.weight}"></label>`).join('');
     $('wts').querySelectorAll('input').forEach(x => { x.onchange = () => { c.regimes[+x.dataset.w].weight = Math.max(0, +x.value || 0); plan = null; alt = 'best'; save(); renderAll(); }; });
     $('cfg').value = JSON.stringify(c, null, 1);
@@ -234,6 +240,7 @@
 
   // ---- files and aircraft ----
   $('ac').onchange = () => { S.cur = $('ac').value; edit = -1; plan = null; alt = 'best'; save(); renderAll(); };
+  $('tu').onchange = () => { S.tu = $('tu').value; save(); renderAll(); };
   $('acNew').onclick = () => { const n = (prompt('Tail number') || '').trim(); if (!n) return; if (!Object.prototype.hasOwnProperty.call(S.ac, n)) S.ac[n] = newAc(); S.cur = n; edit = -1; plan = null; alt = 'best'; save(); renderAll(); };
   $('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'track-balance-backup.json'; a.click(); };
   $('imp').onchange = async ev => { const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; let o; try { o = JSON.parse(await x.text()); } catch (e) { /* reported below */ } if (!valid(o)) return say('That file is not a backup from this page.', true); if (!confirm('Replace everything on this page with the backup?')) return; S = upgrade(o); edit = -1; plan = null; alt = 'best'; save(); renderAll(); say('Backup loaded.'); };
@@ -251,9 +258,9 @@
   function askTrack(name, t) {
     const c = C(), ri = c.regimes.findIndex(r => r.tasks && Object.values(r.tasks).includes(t.task));
     if (t.heights.length !== c.blades.length) return say(`${name}: has ${t.heights.length} blades, this setup has ${c.blades.length}.`, true);
-    $('trk').innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0"><b>${esc(name)}, ${esc(t.task)}</b><p>${t.heights.map((h, i) => `${esc(c.blades[i].name)} ${f(h, 2)}`).join(', ')}</p><p class="warn">The unit in this file type is not confirmed. Compare the heights with the MicroVib screen before using it.</p><div class="row"><label>Regime<select id="tR">${c.regimes.map((r, i) => `<option value="${i}"${i === ri ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label><label>Unit on the MicroVib<select id="tU"><option value="">Choose</option><option value="0.0393701">millimetres</option><option value="1">inches</option><option value="0.01">hundredths of an inch</option></select></label><button id="tGo">Put in this flight</button><button id="tNo">Discard</button></div></div>`;
+    $('trk').innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0"><b>${esc(name)}, ${esc(t.task)}</b><p>${t.heights.map((h, i) => `${bn(c.blades[i])} ${f(h, 2)}`).join(', ')}, spread ${f(Math.max(...t.heights) - Math.min(...t.heights), 2)}</p><p class="warn">${Math.max(...t.heights) - Math.min(...t.heights) > 50 ? '⚠ Over 50 mm of spread. Check that this was a good reading before using it.' : ''}</p><div class="row"><label>Regime<select id="tR">${c.regimes.map((r, i) => `<option value="${i}"${i === ri ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label><label>Unit the MicroVib was set to<select id="tU"><option value="mm">mm</option><option value="in">inches</option></select></label><button id="tGo">Put in this flight</button><button id="tNo">Discard</button></div></div>`;
     $('tNo').onclick = () => { $('trk').innerHTML = ''; };
-    $('tGo').onclick = () => { const u = +$('tU').value; if (!u) return say('Choose the unit first.', true); const r = c.regimes[+$('tR').value].name, d = A().draft; d.data[r] = d.data[r] || {}; d.data[r].track = t.heights.map(h => Math.round(h * u * 1000) / 1000); $('trk').innerHTML = ''; save(); renderEntry(); say(`Track placed in ${r}. Save the flight when the other readings are in.`); };
+    $('tGo').onclick = () => { const u = $('tU').value === 'in' ? 1 : 1 / 25.4; const r = c.regimes[+$('tR').value].name, d = A().draft; d.data[r] = d.data[r] || {}; d.data[r].track = t.heights.map(h => h * u); $('trk').innerHTML = ''; save(); renderEntry(); say(`Track placed in ${r}. Save the flight when the other readings are in.`); };
   }
   // Simulated aircraft, under its own name so it cannot mix with real work.
   $('demo').onclick = () => {
@@ -263,7 +270,7 @@
       { when: '2026-01-02T00:00:00.000Z', move: m2, data: rd([0.12, 190], [0.15, 200], [0.12, 60], [0.17, 38], [0.27, 30], [0.29, 27], [t(0.07, 0, 0.05, -0.07), t(0.08, 0, 0.05, -0.09), t(0.11, 0, 0.04, -0.08), t(0.17, 0, 0, -0.08), t(0.18, 0, -0.01, -0.1)]) }];
     a.start.wt = [0, 0, 0, 0]; a.draft.baseline = false; S.ac['SIMULATED example'] = a; S.cur = 'SIMULATED example'; edit = -1; plan = null; alt = 'best'; save(); renderAll(); say('Simulated example loaded. These are made-up numbers, not a real aircraft.');
   };
-  function renderAll() { $('ac').innerHTML = Object.keys(S.ac).map(k => `<option${k === S.cur ? ' selected' : ''}>${esc(k)}</option>`).join(''); compute(); renderEntry(); renderRec(); renderLog(); renderScore(); renderSetup(); if (!canStore) say('This browser is not keeping data between visits here. Use Save backup before closing.', true); }
+  function renderAll() { $('tu').value = tu(); document.querySelectorAll('.tu').forEach(e => { e.textContent = tu(); }); $('ac').innerHTML = Object.keys(S.ac).map(k => `<option${k === S.cur ? ' selected' : ''}>${esc(k)}</option>`).join(''); compute(); renderEntry(); renderRec(); renderLog(); renderScore(); renderSetup(); if (!canStore) say('This browser is not keeping data between visits here. Use Save backup before closing.', true); }
   renderAll();
 })();
 </script>
