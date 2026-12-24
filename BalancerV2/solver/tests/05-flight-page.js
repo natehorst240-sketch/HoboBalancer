@@ -59,6 +59,10 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.click('#tlF [data-s="16"]'); ok(/Hub end 315/.test(await p.$eval('#tlI', e => e.selectedOptions[0].textContent)), 'hub end can be picked');
   await p.evaluate(() => { const k = 'hobo-flight', o = JSON.parse(localStorage.getItem(k)), t = o.ac[o.cur].tail; [t.start, t.draft.move].concat(t.runs.map(r => r.move)).forEach(m => { m.length = 16; }); localStorage.setItem(k, JSON.stringify(o)); });
   await p.reload(); ok(await p.$$eval('#tlH tr', r => r.length) === 3 && await p.$('#tlF [data-s="17"]') !== null, 'saves without hub ends still load');
+  // Editing one box after a reload must not round the others.
+  { const auto = () => p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); return o.ac[o.cur].auto; });
+    await p.fill('#aT', '-20'); await p.fill('#aP', '0'); await p.fill('#aW', '7054.55'); await p.reload(); const a = await auto(); await p.fill('#aM', '107'); const b = await auto();
+    ok(a.kg === b.kg && a.oat === b.oat && a.pa === b.pa && b.meas === 107 && /Target NR/.test(await txt('#aN')), 'editing NR leaves weight, temperature and altitude alone'); await p.fill('#aT', '0'); }
   await p.fill('#aP', '3000'); await p.fill('#aW', '6600'); ok(/above its 110% maximum.*goes up to about \d{4} lb/.test(await txt('#aN')), 'off the top of the chart: ' + await txt('#aN'));
   await p.click('#demo'); ok(!/No forward-speed/.test(await txt('#status')), 'forward speed present in the example');
   ok(await p.$$eval('#cV svg', a => a.length) === 3 && await p.$$eval('#cS svg', a => a.length) === 5 && await p.$$eval('#cS > div:first-child svg g', a => a.length) === 4 && /TARGET \/ BLD B/.test(await txt('#pairs')), 'three polar charts, pair table, and a four-blade tracker per condition');

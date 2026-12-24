@@ -333,7 +333,7 @@
 
   function renderAuto() {
     const c = C(), a = A(), v = a.auto = a.auto || {}, u = () => (S.wu === 'kg' ? 1 : 2.20462262), num = id => ($(id).value.trim() === '' ? null : +$(id).value), put = (id, x, d) => { $(id).value = x == null ? '' : +x.toFixed(d); };
-    put('aT', v.oat, 1); put('aP', v.pa, 0); put('aW', v.kg == null ? null : v.kg * u(), 0); put('aM', v.meas, 1); $('aU').value = S.wu === 'kg' ? 'kg' : 'lb';
+    put('aT', v.oat, 2); put('aP', v.pa, 1); put('aW', v.kg == null ? null : v.kg * u(), 1); put('aM', v.meas, 2); $('aU').value = S.wu === 'kg' ? 'kg' : 'lb';
     const show = () => {
       $('aN').innerHTML = $('aR').innerHTML = '';
       if (v.oat == null || v.pa == null || v.kg == null) { $('aN').innerHTML = '<p class="mute">Enter temperature, pressure altitude and weight to get the target.</p>'; return; }
@@ -341,7 +341,7 @@
       $('aN').innerHTML = `<span class="mute">Target NR</span><b>${f(t.nr, 1)}%</b><span class="mute">Pass from ${f(t.nr - 2, 1)}% to ${f(t.nr + 2, 1)}%</span>`; if (v.meas == null) return;
       const m = v.meas, g = T.autoAdjust(c, t.nr, m), diff = f(Math.abs(m - t.nr), 1);
       $('aR').innerHTML = g ? `<p class="res fail">✕ FAIL: ${diff}% too ${g > 0 ? 'fast' : 'slow'}</p><p>${g > 0 ? 'Lengthen' : 'Shorten'} all four pitch links equally by about ${f(Math.abs(g), 1)} graduations (${c.ctrl.pl.turn[g > 0 ? 0 : 1]}), then repeat the check. Log the same pitch link change on every blade with your next flight.</p>` : `<p class="res pass">✓ PASS: ${+diff ? `${diff}% ${m > t.nr ? 'above' : 'below'} target` : 'on target'}</p>`; };
-    ['aT', 'aP', 'aW', 'aM'].forEach(id => { $(id).oninput = () => { const w = num('aW'); v.oat = num('aT'); v.pa = num('aP'); v.kg = w == null ? null : w / u(); v.meas = num('aM'); save(); show(); }; });
+    ['aT', 'aP', 'aW', 'aM'].forEach(id => { $(id).oninput = () => { const x = num(id); v[{ aT: 'oat', aP: 'pa', aW: 'kg', aM: 'meas' }[id]] = id === 'aW' && x != null ? x / u() : x; save(); show(); }; });
     $('aU').onchange = () => { const w = num('aW'); S.wu = $('aU').value; v.kg = w == null ? null : w / u(); save(); show(); }; show();
   }
 
