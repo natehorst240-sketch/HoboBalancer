@@ -45,9 +45,13 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 
 // The precomputed cost is the same number as adding it up channel by channel.
 { const fit = T.fit(cfg, [{ baseline: true, data: plant().read(0.02) }]), L = cfg.limits;
-  const mv = { pl: [1, -1, 0, 0], tab: [0, 1.5, -1.5, 0], wt: [40, 25, 0, 0] }; let J = 0;
+  const tabs = [0, 1, 2, 3].flatMap(i => [1.5, -1.5].map(x => [0, 1, 2, 3].map(k => (k === i ? x : 0)))), mk = tab => ({ pl: [1, -1, 0, 0], tab, wt: [40, 25, 0, 0] });
+  const legal = tabs.filter(t => !T.tabWidens(cfg, fit, mk(t)).length), barred = tabs.filter(t => T.tabWidens(cfg, fit, mk(t)).length);
+  ok(legal.length && barred.length && barred.every(t => T.cost(cfg, fit, mk(t)) === Infinity), 'moves that widen the split are refused outright: ' + barred.length + ' of 8');
+  const mv = mk(legal[0]); let J = 0;
   T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.weight * (p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2); });
   T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += (c === 'wt' && x > 0 ? 0.04 : 0.03) + 0.1 * (x / { pl: 4, tab: 8, wt: 800 }[c]) ** 2; }));
+  [['pl', 4], ['tab', 8]].forEach(([c, m]) => { J += 4 * (mv[c].reduce((x, y) => x + y, 0) / 4 / m) ** 2; }); // all blades together: autorotation RPM
   ok(near(J, T.cost(cfg, fit, mv), 1e-6 * J), 'compiled cost matches direct sum: ' + J + ' ' + T.cost(cfg, fit, mv)); }
 
 // Fewest changes: each rung obeys its count, never gets worse, and matches trying every set.
@@ -81,6 +85,18 @@ ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T
   const L = T.ladder(cfg, fit, z, use, 4), full = T.optimize(cfg, fit, z, use), k = T.pickFewest(cfg, fit, L, full), m = k < 0 ? full.move : L[k].move, p = T.predict(cfg, fit, m);
   console.log('photo profile move', JSON.stringify(m), p.map(x => x.regime + ' ' + x.spread.toFixed(2)).join(', '));
   ok(m.tab[2] < 0 && m.tab[3] > 0 && m.pl.every(x => !x), 'speed-dependent split is corrected with tabs'); ok(p[0].spread < cfg.limits.track, 'hover track is left good'); }
+// Tabs never open the blades up to chase IPS, whatever phase the vibration has.
+{ const z = T.zeroMove(cfg), h = { HOV: [0.19, -0.19, -0.17, 0.17], '80KT': [0.01, 0.4, 0, -0.41], '140KT': [0.02, 0.6, 0, -0.62] }; let free = 0, moved = 0;
+  for (let ph = 0; ph < 360; ph += 30) {
+    const data = { HOV: { track: h.HOV }, '80KT': { track: h['80KT'], vert: [0.4, ph] }, '140KT': { track: h['140KT'], vert: [0.6, ph] } };
+    const fit = T.fit(cfg, [{ baseline: true, data }]), all = [...T.ladder(cfg, fit, z, use, 4), T.optimize(cfg, fit, z, use)];
+    ok(all.every(l => !T.tabWidens(cfg, fit, l.move).length && isFinite(l.cost)), 'no tab move widens the split, phase ' + ph);
+    ok(all.every(l => l.move.tab[1] - l.move.tab[3] <= 1e-9), 'A high and C low are never driven further apart, phase ' + ph);
+    const noT = JSON.parse(JSON.stringify(data)); Object.values(noT).forEach(d => { delete d.track; }); const f2 = T.fit(cfg, [{ baseline: true, data: noT }]), b = T.optimize(cfg, f2, z, use).move;
+    if (b.tab[1] - b.tab[3] > 0.5) free++; if (all[5].move.tab.some(x => x)) moved++; }
+  ok(free > 0 && moved > 0, 'IPS alone would have chosen such a move at ' + free + ' of 12 phases');
+  // chart agreement: 0.5 IPS that A up 5 deg cancels reads as about +5 on the A/C pair
+  const p = T.tabPairs(cfg, T.fit(cfg, [{ baseline: true, data: { '80KT': { vert: [0.5, 38], track: h['80KT'] } } }])); ok(near(p[1].ips, 4.95, 0.1) && near(p[0].ips, 0, 0.1) && near(p[1].gap, 0.81, 0.01), 'polar chart pair amounts'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

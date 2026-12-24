@@ -20,7 +20,7 @@
   button { font:inherit; cursor:pointer; border-radius:6px; padding:8px 12px; background:transparent; color:var(--ink); border:1px solid var(--line); } button.go { background:var(--acc); color:var(--on); border-color:var(--acc); font-weight:600; } button.on { border-color:var(--acc); box-shadow:inset 0 0 0 1px var(--acc); }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin:8px 0; }
   .scroll { overflow-x:auto; } table { border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; } th,td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; } th { font-size:12.5px; color:var(--mute); font-weight:600; }
-  .two { display:grid; gap:20px; } @media (min-width:860px) { .two { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } }
+  #pairs { overflow-x:auto; } #pairs td { white-space:normal; vertical-align:top; } .two { display:grid; gap:20px; } @media (min-width:860px) { .two { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } }
   .do { font-size:17px; margin:6px 0; padding:0; list-style:none; } .do li { padding:6px 0; border-bottom:1px solid var(--line); } .do b { display:inline-block; min-width:92px; }
   svg { width:100%; height:auto; display:block; } svg text { fill:var(--mute); font-size:12px; } svg text.v { fill:var(--ink); }
   .key { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; } .key i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
@@ -66,6 +66,7 @@
     <div class="row"><button class="go" id="made">I made this move</button><button id="zero">Set all to zero</button></div>
     <div class="key" style="margin-top:16px"><span><i style="border:2px solid var(--mute)"></i>Now</span><span><i style="background:var(--s1)"></i>Predicted after the move, with likely range</span><span style="color:var(--mute)">Dashed line: limit</span></div>
     <div class="two"><div><h3>Vibration by regime, IPS</h3><div id="cV"></div></div><div><h3>Track spread by regime, <span class="tu"></span></h3><div id="cS"></div></div></div>
+    <div id="polC"><h3>Tab polar chart, forward-flight vertical</h3><p class="mute">Turned the same way as the manual's level flight correction chart. Hollow is now, solid is predicted. The arrows show which way each tab pushes the point; aim for the center.</p><div class="two"><div id="pol"></div><div id="pairs"></div></div></div>
     <h3>Blade heights through the flight, <span class="tu"></span> from the mean</h3>
     <div class="key" id="bKey"></div>
     <div class="two"><div><p class="mute">Now</p><div id="cT0"></div></div><div><p class="mute">Predicted</p><div id="cT1"></div></div></div>
@@ -216,12 +217,13 @@
     c.blades.forEach((b, i) => { const p = []; if (plan.pl[i]) p.push(`pitch link ${sg(plan.pl[i])} ${esc(c.ctrl.pl.unit)} (${plan.pl[i] > 0 ? 'lengthen' : 'shorten'}${c.ctrl.pl.turn ? ', barrel ' + esc(c.ctrl.pl.turn[plan.pl[i] > 0 ? 0 : 1]) : ''})`); if (plan.tab[i]) p.push(`tab ${sg(plan.tab[i])} ${esc(c.ctrl.tab.unit)} (${plan.tab[i] > 0 ? 'up' : 'down'})`); if (plan.wt[i]) p.push(`${plan.wt[i] > 0 ? 'add' : 'remove'} ${Math.abs(plan.wt[i])} ${esc(c.ctrl.wt.unit)}`); if (p.length) items.push(`<li><b>${bn(b)}</b> ${p.join(', ')}</li>`); });
     $('doList').innerHTML = items.join('') || '<li>No change.</li>';
     const neg = installed().wt.some(x => x < 0);
-    $('chk').innerHTML = (neg ? '<p class="warn">⚠ Installed weight is below zero on a blade. Correct "Installed now" before using a weight move.</p>' : '') + T.opposed(c, plan).map(b => `<p class="warn">⚠ ${bn(b)}: tab and pitch link go opposite ways. See if fewer changes give an acceptable result.</p>`).join('') + T.checkMove(c, installed(), plan).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
+    $('chk').innerHTML = (neg ? '<p class="warn">⚠ Installed weight is below zero on a blade. Correct "Installed now" before using a weight move.</p>' : '') + T.tabWidens(c, fit, plan).map(w => `<p class="warn">⚠ These tabs open up ${w.what ? bn(c.blades[w.what[0]]) + ' and ' + bn(c.blades[w.what[1]]) : 'the overall spread'} at ${esc(w.regime)}: ${ft(w.before)} to ${ft(w.after)} ${tu()}.</p>`).join('') + T.opposed(c, plan).map(b => `<p class="warn">⚠ ${bn(b)}: tab and pitch link go opposite ways. See if fewer changes give an acceptable result.</p>`).join('') + T.checkMove(c, installed(), plan).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
     if (plan.pl.some(x => x)) $('chk').innerHTML += '<p class="mute">This moves a pitch link, so the autorotation RPM check is required afterwards.</p>';
     if (plan.tab.some(x => Math.abs(x) > 1)) $('chk').innerHTML += '<p class="warn">⚠ The manual bends tabs 0.5° to 1° at a time. Treat a larger tab move as the direction and rough total: make the first step, fly it and enter the readings, so the page learns what a degree really does.</p>';
     const bolt = c.ctrl.wt.bolt; if (bolt) installed().wt.forEach((x, i) => { if (x + plan.wt[i] > bolt) $('chk').innerHTML += `<p class="mute">${bn(c.blades[i])} ends at ${f(x + plan.wt[i], 0)} g: split it between bolts, ${bolt} g maximum on each.</p>`; });
     const vib = k => k !== 'track';
     $('cV').innerHTML = dumbbell(now.filter(p => vib(p.kind)), after.filter(p => vib(p.kind)), 'level', c.limits.vib, 'IPS');
+    polar(now, after);
     $('cS').innerHTML = dumbbell(now.filter(p => !vib(p.kind)), after.filter(p => !vib(p.kind)), 'spread', c.limits.track, tu());
     const t0 = now.filter(p => !vib(p.kind)), t1 = after.filter(p => !vib(p.kind)), top = Math.max(0.3, ...t0.concat(t1).flatMap(p => p.mean.map(Math.abs))) * 1.1;
     $('bKey').innerHTML = t0.length ? c.blades.map((b, i) => `<span><i style="background:var(${SER[i % 4]})"></i>${bn(b)}</span>`).join('') : ''; $('cT0').innerHTML = heights(t0, top); $('cT1').innerHTML = heights(t1, top);
@@ -237,6 +239,25 @@
     for (let v = 0; v <= top; v += st) g += `<line x1="${x(v)}" x2="${x(v)}" y1="0" y2="${H - 20}" stroke="var(--line)"/><text x="${x(v)}" y="${H - 5}" text-anchor="middle">${+v.toFixed(2)}</text>`;
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Now and predicted by regime; the Numbers table has the same values">${g}<line x1="${x(lim)}" x2="${x(lim)}" y1="0" y2="${H - 20}" stroke="var(--crit)" stroke-width="1.5" stroke-dasharray="5 4"/>` + a.map((p, i) => { const y = i * rh + 15, q = b[i], u = p[key], v = q[key], n = p.regime + (p.kind === 'track' ? '' : ' ' + KN[p.kind]);
       return `<g data-tip="${esc(`${n}: ${f(u, D)} now, ${f(v, D)} ± ${f(q.sd, D)} ${unit} predicted`)}"><rect x="0" y="${y - 15}" width="${W}" height="${rh}" fill="transparent"/><text class="v" x="0" y="${y + 4}">${esc(n)}</text><line x1="${x(Math.max(0, v - q.sd))}" x2="${x(v + q.sd)}" y1="${y}" y2="${y}" stroke="var(--s1)" stroke-width="7" opacity=".28" stroke-linecap="round"/><line x1="${x(u)}" x2="${x(v)}" y1="${y}" y2="${y}" stroke="var(--mute)" stroke-width="1"/><circle cx="${x(u)}" cy="${y}" r="5" fill="var(--card)" stroke="var(--mute)" stroke-width="2"/><circle cx="${x(v)}" cy="${y}" r="5.5" fill="var(--s1)" stroke="var(--card)" stroke-width="1.5"/><text class="v" x="${W}" y="${y + 4}" text-anchor="end">${f(v, D)}${v > lim ? ' ⚠' : ''}</text></g>`; }).join('') + '</svg>';
+  }
+  // Polar chart in the manual's layout: TARGET up pushes the point up, A up pushes it left.
+  function polar(a, b) {
+    const c = C(), P = T.tabPairs(c, fit); $('polC').style.display = P ? '' : 'none'; if (!P) return;
+    const fw = p => p.kind === 'vert' && (c.regimes.find(r => r.name === p.regime) || {}).fwd, n = a.filter(fw), q = b.filter(fw), av = [0, 0];
+    fit.channels.filter(x => x.have && x.fwd && x.kind === 'vert').forEach(x => { const m = Math.hypot(x.x[4], x.x[5]) || 1; av[0] += x.x[4] / m; av[1] += x.x[5] / m; });
+    const up = Math.atan2(av[1], av[0]), top = Math.max(0.4, ...n.concat(q).map(p => p.level)) * 1.1, R = 150, X = 200, Y = 190, st = top > 1 ? 0.5 : top > 0.5 ? 0.2 : 0.1, xy = (l, ph) => { const t = ph * Math.PI / 180 - up; return [X + l / top * R * Math.sin(t), Y - l / top * R * Math.cos(t)]; }; let g = '';
+    for (let h = 1; h <= 12; h++) { const [x, y] = xy(top, h * 30), [u, v] = xy(top * 1.09, h * 30); g += `<line x1="${X}" y1="${Y}" x2="${x}" y2="${y}" stroke="var(--line)"/><text x="${u}" y="${v + 4}" text-anchor="middle">${h}</text>`; }
+    for (let r = st; r <= top; r += st) g += `<circle cx="${X}" cy="${Y}" r="${r / top * R}" fill="none" stroke="var(--line)"/><text x="${X + 3}" y="${Y - r / top * R - 2}">${f(r, 1)}</text>`;
+    g += `<circle cx="${X}" cy="${Y}" r="${c.limits.vib / top * R}" fill="none" stroke="var(--crit)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+    const s = c.blades.map(x => esc(x.name.replace('BLD ', '')));
+    g += `<text x="${X}" y="12" text-anchor="middle">↑ ${s[0]} up / ${s[2]} down</text><text x="${X}" y="378" text-anchor="middle">↓ ${s[2]} up / ${s[0]} down</text><text transform="translate(12 ${Y}) rotate(-90)" text-anchor="middle">↑ ${s[1]} up / ${s[3]} down</text><text transform="translate(390 ${Y}) rotate(90)" text-anchor="middle">↑ ${s[3]} up / ${s[1]} down</text>`;
+    n.forEach((p, i) => { const [x, y] = xy(p.level, p.phase), [u, v] = xy(q[i].level, q[i].phase), k = `var(${SER[i % 4]})`; g += `<g data-tip="${esc(`${p.regime}: ${f(p.level, 2)} IPS at ${f(p.phase, 0)}° now, ${f(q[i].level, 2)} at ${f(q[i].phase, 0)}° predicted`)}"><line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${k}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="5" fill="var(--card)" stroke="${k}" stroke-width="2"/><circle cx="${u}" cy="${v}" r="5.5" fill="${k}" stroke="var(--card)" stroke-width="1.5"/></g>`; });
+    $('pol').innerHTML = `<div class="key">${n.map((p, i) => `<span><i style="background:var(${SER[i % 4]})"></i>${esc(p.regime)}</span>`).join('')}<span class="mute">Dashed: limit</span></div><svg viewBox="0 0 400 384" style="max-width:440px" role="img" aria-label="Polar chart of forward-flight vertical vibration">${g}</svg>`;
+    const step = c.ctrl.tab.step;
+    $('pairs').innerHTML = '<table><tr><th>Pair</th><th>IPS asks for</th><th>Track asks for</th><th></th></tr>' + P.map(p => {
+      const [I, J] = [bn(c.blades[p.i]), bn(c.blades[p.j])], small = Math.abs(p.ips) < step, even = p.gap != null && Math.abs(p.gap) < c.noise.track, opt = u => (u > 0 ? `${I} up or ${J} down` : `${I} down or ${J} up`);
+      const clash = !small && p.gap != null && !even && p.ips * p.gap > 0;
+      return `<tr><td>${I} / ${J}</td><td>${small ? 'nothing' : `${opt(p.ips)}, ${f(Math.abs(p.ips), 1)}° in total`}</td><td>${p.gap == null ? 'not measured' : even ? 'even' : `${opt(-p.gap)}<br><span class="mute">${p.gap > 0 ? I : J} is ${ft(Math.abs(p.gap))} ${tu()} higher</span>`}</td><td>${clash ? '<span class="warn">⚠ conflict</span>' : small || p.gap == null || even ? '' : '✓ agree'}</td></tr>`; }).join('') + '</table><p class="mute">Where they conflict, tabs are not used in the direction that opens the blades up; the IPS there has to come down some other way. On a pair, moving either blade does the same for IPS, so track picks the blade.</p>' + (P[0].gap == null ? '<p class="warn">⚠ No forward-flight track entered, so nothing here can stop a tab move from opening up the blades. Enter track before bending tabs.</p>' : '');
   }
   function heights(ps, top) {
     if (!ps.length) return '<p class="mute">No track measured.</p>';

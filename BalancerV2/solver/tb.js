@@ -181,6 +181,37 @@
   // (E|v|^2 is |mean|^2 + variance), an extra charge for being over a limit, and a small price for
   // work. The expected-square part is exactly quadratic in the move, so it is reduced once to
   // c + g'u + u'Qu and only the over-limit charge needs the per-channel means.
+  // Hard rule from the operator: never fix IPS with a tab move that opens the blades up. In every
+  // regime with track, the tabs by themselves may not widen the overall spread or the gap between
+  // two opposite blades. Gaps that stay under half the track limit are let through (our choice),
+  // or a rotor in perfect track could never have a tab moved.
+  const spreadOf = h => Math.max(...h) - Math.min(...h);
+  function widened(cfg, chans, tab) {
+    const n = cfg.blades.length, out = [], floor = cfg.limits.track / 2, mean = tab.reduce((a, b) => a + b, 0) / n;
+    if (tab.every(x => !x)) return out;
+    chans.forEach(c => {
+      const h = c.x.slice(0, n), g = c.x[n + 1], a = h.map((v, i) => v + g * (tab[i] - mean));
+      const test = (what, before, after) => { if (after > Math.max(before, floor) + 1e-9) out.push({ regime: c.regime, what, before, after }); };
+      test(null, spreadOf(h), spreadOf(a));
+      if (n % 2 === 0) for (let i = 0; i < n / 2; i++) test([i, i + n / 2], Math.abs(h[i] - h[i + n / 2]), Math.abs(a[i] - a[i + n / 2]));
+    });
+    return out;
+  }
+  const trackChans = fit => fit.channels.filter(c => c.have && c.weight > 0 && c.kind === 'track');
+  T.tabWidens = (cfg, fit, move) => widened(cfg, trackChans(fit), move.tab.map(Number));
+
+  // The polar-chart reading for tabs, set beside the blade split. For each opposite pair [i, j]:
+  // ips = degrees of "i up or j down" that best cancels forward-flight vertical vibration (negative
+  // = i down or j up); gap = mean height of i above j in forward flight, null if not measured.
+  T.tabPairs = function (cfg, fit) {
+    const n = cfg.blades.length; if (n !== 4) return null;
+    const v = fit.channels.filter(c => c.have && c.fwd && c.weight > 0 && c.kind === 'vert'), t = trackChans(fit).filter(c => c.fwd);
+    let re = 0, im = 0, d = 0; if (!v.length) return null;
+    v.forEach(c => { const [x, y, , , a, b] = c.x; re -= c.weight * (a * x + b * y); im -= c.weight * (a * y - b * x); d += c.weight * (a * a + b * b); });
+    if (!(d > 0)) return null; re /= d; im /= d;
+    return [0, 1].map(i => { const th = -cfg.blades[i].angle * D2R; return { i, j: i + 2, ips: re * Math.cos(th) + im * Math.sin(th), gap: t.length ? t.reduce((s, c) => s + c.x[i] - c.x[i + 2], 0) / t.length : null }; });
+  };
+
   // True once any forward speed has a vibration reading; the 407 procedure needs one to diagnose.
   T.inFlight = fit => fit.channels.some(c => c.have && c.fwd && c.weight > 0 && c.kind !== 'track');
   T.compileCost = function (cfg, fit) {
@@ -197,8 +228,10 @@
     for (let i = 0; i < N; i++) { Q.push(new Array(N).fill(0)); Q[i][i] = (at(unit(i, i)).e - 2 * one[i].e + z.e) / 2; g.push(one[i].e - z.e - Q[i][i]); }
     for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) Q[i][j] = Q[j][i] = (at(unit(i, j)).e - one[i].e - one[j].e + z.e) / 2;
     const ch = used.map((c, k) => ({ track: c.kind === 'track', w: c.weight, m0: z.means[k], B: z.means[k].map((m, r) => one.map(o => o.means[k][r] - m)) }));
+    const tch = trackChans(fit);
     const size = [cfg.ctrl.pl.maxMove, cfg.ctrl.tab.max, cfg.ctrl.wt.max];
     return function (u) {
+      if (tch.length && widened(cfg, tch, u.slice(n, 2 * n)).length) return Infinity;
       let J = z.e;
       const nz = []; for (let i = 0; i < N; i++) if (u[i]) nz.push(i);
       for (const i of nz) { J += g[i] * u[i]; for (const j of nz) J += u[i] * Q[i][j] * u[j]; }
