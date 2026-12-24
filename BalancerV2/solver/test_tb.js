@@ -115,6 +115,25 @@ ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T
 // Ground runs only, blades 1 in apart: the manual's first step is track with pitch links.
 for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, data: { GND: { lat: [0.6, ph], vert: [0.3, 60], track: [0, 0.5, 0, -0.5] }, 'GND 20%': { lat: [0.11, ph], vert: [0.3, 60] } } }]), z = T.zeroMove(cfg), L = T.ladder(cfg, f, z, use, 4), full = T.optimize(cfg, f, z, use), k = T.pickFewest(cfg, f, L, full), m = k < 0 ? full.move : L[k].move;
   const s = T.predict(cfg, f, m).find(p => p.kind === 'track').spread; console.log('ground split, lateral phase', ph, JSON.stringify(m), s.toFixed(2)); ok(m.pl[1] < 0 && m.pl[3] > 0 && s < cfg.limits.track, 'ground split is closed with pitch links, phase ' + ph); }
+// Tail rotor. Geometry as seen from the left side: clockwise rotation, numbers counterclockwise.
+{ const TL = T.tail, M2 = M, z = TL.zero(), at = (i, g) => { const u = TL.zero(); u[i] = g; return u; }, idx = (k, a) => TL.stations.findIndex(s => s.kind === k && s.angle === a);
+  ok(TL.clock(0) === 12 && TL.clock(90) === 9 && TL.clock(180) === 6 && TL.clock(270) === 3 && TL.clock(30) === 11, 'standing at the rotor 90 is at 9 o\'clock');
+  // Clockwise rotation leads towards 3 o'clock at the top and 9 at the bottom, so the heads must too.
+  ok(TL.stations.filter(s => s.kind === 'bolt').every(s => { const x = -Math.sin(s.angle * Math.PI / 180), up = s.blade === 0; return (s.end === 'head') === (up ? x > 0 : x < 0); }), 'bolt heads sit on the leading edge of both blades');
+  // Before anything is learned the ideal weight is MicroVib's own solution, and mv2 predicts the same.
+  const f = TL.fit([{ baseline: true, level: 0.5, phase: 150, move: z }]), s = M2.solve([{ level: 0.5, phase: 150, sens: 16, tach: 120 }]); ok(near(s.mag, 8, 1e-6) && near(s.angle, 270, 1e-6), 'mv2 solution is 8 g at 270');
+  ok(TL.predict(f, at(idx('wheel', 270), 8)).level < 0.002, 'the same weight cancels it here'); { const p = TL.predict(f, at(idx('wheel', 60), 6)), q = M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 6, 60); ok(near(p.level, q.level, 0.002) && near(p.phase, q.phase, 0.3), 'prediction agrees with mv2'); }
+  ok(near(TL.predict(f, at(idx('bolt', 350), 1)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 4, 350).level, 0.002), 'a washer gram counts four times');
+  // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
+  let done = 0, runs = 0, shorter = 0; const N = 40;
+  for (let k = 0; k < N; k++) { const sens = 16 * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero(), log = [], mv = TL.zero();
+    for (let r = 0; r < 8; r++) { const x = v[0] + 0.02 * gs(), y = v[1] + 0.02 * gs(); log.push({ baseline: !r, level: Math.hypot(x, y), phase: Math.atan2(y, x) * 180 / Math.PI, move: mv });
+      if (Math.hypot(...v) <= 0.2) { done++; runs += r; break; }
+      const fit = TL.fit(log), lad = TL.ladder(fit, on, { wheel: true, bolt: true }); mv = TL.pick(fit, lad); on = on.map((g, i) => g + mv[i]); ok(!TL.check(on).length, 'tail move inside limits ' + TL.check(on));
+      mv.forEach((g, i) => { const q = TL.stations[i], t = -q.angle * Math.PI / 180, e = g * (q.kind === 'bolt' ? 4 : 1), c = Math.cos(t) * e, d = Math.sin(t) * e; v = [v[0] + a[0] * c - a[1] * d, v[1] + a[0] * d + a[1] * c]; }); } }
+  console.log('tail rotor: ' + done + '/' + N + ' simulated jobs in limits, ' + (runs / done).toFixed(1) + ' moves on average'); ok(done >= 0.95 * N, 'tail jobs finish');
+  const full = TL.zero(); [0, 3, 6, 9].forEach(i => { full[i] = 10; }); ok(TL.ladder(f, full, { wheel: true, bolt: false }).filter(Boolean).every(q => !TL.check(full.map((g, i) => g + q.move[i])).length), 'never a fifth wheel bolt');
+  ok(TL.ladder(f, z, { wheel: false, bolt: true }).filter(Boolean).every(q => q.move.slice(0, 12).every(x => !x)) && TL.check(at(12, 4)).length === 1 && TL.check(at(0, 26)).length === 1, 'bolts only stays off the wheel, limits reported'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

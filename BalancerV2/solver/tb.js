@@ -494,5 +494,62 @@
     return { flights, notes };
   };
 
+  // ---- tail rotor ----
+  // Wheel: twelve positions, at most four bolts, 25 g each with bolt and nut, 100 g in all, 0.2 IPS
+  // (AN-MV2-A109 p. 6). Angles are the wheel's: 360 at the taped blade, counting against rotation.
+  // Blade bolts (operator, 2026-10-22, not in the app note): washers under the head, on the leading
+  // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each; a gram does four times what
+  // it does on the wheel. Starting effect 16 g/IPS at 120 is MicroVib's group file, so its spread is
+  // wide. One effect is learned for both places; the factor of four is taken as given.
+  const TL = T.tail = { limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
+  TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })));
+  TL.zero = () => TL.stations.map(() => 0);
+  // Hour on a clock face for someone standing at the left side looking at the rotor.
+  TL.clock = angle => ((360 - angle) / 30 + 12) % 12 || 12;
+  const tlW = u => TL.stations.reduce((s, q, i) => { const g = (+u[i] || 0) * (q.kind === 'bolt' ? TL.boltX : 1); return [s[0] + g * Math.cos(q.angle * D2R), s[1] - g * Math.sin(q.angle * D2R)]; }, [0, 0]);
+  TL.fit = function (runs) {
+    const none = { sens: null, tach: 0, sd: 1e-6 }, cfg = { blades: TL.stations.map(s => ({ angle: s.angle })), noise: { vib: 0.03, vibDrift: 0.03 } };
+    const reg = { name: 'TR', seed: { lat: { pl: none, tab: none, wt: { sens: TL.seed.sens, tach: TL.seed.tach, sd: TL.seed.rel / TL.seed.sens } } } };
+    const zero = TL.zero(), fl = runs.map(r => ({ baseline: r.baseline, move: { pl: zero, tab: zero, wt: r.move.map((g, i) => (+g || 0) * (TL.stations[i].kind === 'bolt' ? TL.boltX : 1)) }, data: { TR: { lat: [r.level, r.phase] } } }));
+    let best = null; SCALES.forEach(s => { const r = runChannel(cfg, reg, 'lat', fl, s), ll = r.ll - 0.5 * (Math.log(s) / 0.7) ** 2; if (!best || ll > best.ll + 1e-9) best = { ll, r }; });
+    const f = best.r.f, ix = [0, 1, 6, 7]; return { x: ix.map(i => f.x[i]), P: ix.map(i => ix.map(j => f.P[i][j])), score: best.r.score, learned: best.r.score.some(s => s.moved) };
+  };
+  const tlAt = (fit, [zr, zi]) => { const H = [[1, 0, zr, -zi], [0, 1, zi, zr]]; return { m: H.map(h => dot(h, fit.x)), v: H.map(h => quad(fit.P, h)) }; };
+  TL.predict = (fit, u) => { const { m, v } = tlAt(fit, tlW(u)); return { level: Math.hypot(m[0], m[1]), phase: mod360(Math.atan2(m[1], m[0]) / D2R), sd: Math.sqrt((v[0] + v[1]) / 2) }; };
+  TL.effect = fit => ({ sens: 1 / Math.hypot(fit.x[2], fit.x[3]), tach: mod360(-Math.atan2(fit.x[3], fit.x[2]) / D2R) });
+  // Limits broken by what would be on the rotor.
+  TL.check = function (g) {
+    const w = [], wheel = g.slice(0, 12), n = wheel.filter(x => x > 0).length, sum = wheel.reduce((a, b) => a + b, 0);
+    if (n > TL.maxBolts) w.push(`${n} bolts on the wheel, ${TL.maxBolts} maximum`); if (sum > TL.maxWheel) w.push(`${+sum.toFixed(1)} g on the wheel, ${TL.maxWheel} g maximum`);
+    g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `Blade bolt ${s.angle}°`;
+      if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be 0 or ${TL.minStack} to ${TL.maxStack} g`); });
+    return w;
+  };
+  // Best move for each number of changes (0 to 4), at most two blade-bolt stacks and two wheel
+  // positions. Unknown effects are charged, so a first move is short. Grams carry a small cost.
+  TL.ladder = function (fit, on, use) {
+    const old = new Set(TL.check(on)), [vr, vi, ar, ai] = fit.x, P = fit.P, L = TL.limit;
+    const ok = u => TL.check(on.map((g, i) => g + u[i])).every(w => old.has(w));
+    const cost = u => { const { m, v } = tlAt(fit, tlW(u)); let J = (m[0] ** 2 + m[1] ** 2 + v[0] + v[1]) / L ** 2 + 4 * Math.max(0, Math.hypot(m[0], m[1]) / L - 1) ** 2; u.forEach(x => { if (x) J += 0.03 + 0.01 * x; }); return J; };
+    // The weight vector that minimizes the expected square: -(conj(a) v + cov) / (|a|^2 + var a).
+    const den = ar * ar + ai * ai + P[2][2] + P[3][3], want = [-(ar * vr + ai * vi + P[0][2] + P[1][3]) / den, -(ar * vi - ai * vr + P[1][2] - P[0][3]) / den];
+    const best = [{ move: TL.zero(), cost: cost(TL.zero()) }], keep = u => { const n = u.filter(x => x).length; if (n > 4) return; const J = cost(u); if ((!best[n] || J < best[n].cost - 1e-12) && ok(u)) best[n] = { move: u, cost: J }; };
+    const stacks = [[]], amounts = on.slice(12).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
+    if (use.bolt) for (let i = 0; i < 4; i++) amounts[i].forEach(d => { stacks.push([[12 + i, d]]); for (let j = i + 1; j < 4; j++) amounts[j].forEach(e => stacks.push([[12 + i, d], [12 + j, e]])); });
+    const dir = TL.stations.map(s => [Math.cos(s.angle * D2R), -Math.sin(s.angle * D2R)]), half = x => Math.round(x * 2) / 2, clip = (x, i) => Math.max(-Math.max(0, on[i]), Math.min(Math.max(0, TL.maxPer - on[i]), half(x)));
+    stacks.forEach(st => {
+      const u = TL.zero(); st.forEach(([i, d]) => { u[i] = d; }); keep(u); if (!use.wheel) return;
+      const w = tlW(u), rx = want[0] - w[0], ry = want[1] - w[1];
+      for (let i = 0; i < 12; i++) { const a = clip(rx * dir[i][0] + ry * dir[i][1], i); if (a) { const q = u.slice(); q[i] = a; keep(q); }
+        for (let j = i + 1; j < 12; j++) { const D = dir[i][0] * dir[j][1] - dir[i][1] * dir[j][0]; if (Math.abs(D) < 0.4) continue; const x = clip((rx * dir[j][1] - ry * dir[j][0]) / D, i), y = clip((dir[i][0] * ry - dir[i][1] * rx) / D, j); if (x && y) { const q = u.slice(); q[i] = x; q[j] = y; keep(q); } } }
+    });
+    return best;
+  };
+  // Fewest changes predicted at or under 75% of the limit, else the fewest with 90% of the gain.
+  TL.pick = function (fit, lad) {
+    const l = lad.filter(Boolean), full = Math.min(...l.map(q => q.cost)); if (TL.predict(fit, l[0].move).level <= TL.limit) return l[0].move;
+    return (l.find(q => TL.predict(fit, q.move).level <= 0.75 * TL.limit) || l.find(q => l[0].cost - q.cost >= 0.9 * (l[0].cost - full))).move;
+  };
+
   if (typeof module !== 'undefined' && module.exports) module.exports = T; else root.TB = T;
 })(typeof window !== 'undefined' ? window : globalThis);
