@@ -279,3 +279,23 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
 - **manager.dbf**: A1090021.HST was downloaded from the MV2 on 2026-09-04 but never identified,
   which is why header.dbf and histrecs.dbf have no rows for it. machrecs FACTOR is the
   machine-file linking factor (measured over nominal speed) per spectrum.
+
+## Tail rotor hub and wheel, from operator photos (2026-12-24)
+
+- The long ends of the hub carry the blades; the short ends (threaded studs) carry hub weights
+  (operator). The short ends measure 44 deg from the blade axis in a photo of the inboard face,
+  so about 315 and 135 in wheel numbers.
+- Installed, seen from the left: leading edges agree with clockwise rotation, and the wheel has
+  twelve rim holes (two carried weight bolts) inside which are eight larger holes. It is marked 1
+  and 2 on opposite sides; a third mark is not legible.
+- Resolved by a near square-on photo with all weight points circled by the operator: a rim hole
+  lies on the blade line (0.1 to 0.4 deg after fitting all twelve holes), so 360 is at the blade as
+  AN-MV2-A109 fig. 10 shows. Weight points: twelve rim holes, both ends of both blade bolts, both
+  short ends of the hub (49 deg from the blade in this photo).
+- Radii in that photo, relative to the rim holes: hub ends about 1.7, blade bolts about 5.2. The
+  operator's figure for the blade bolts is 4; the solver keeps 4 until weighed runs decide.
+- Blade bolt angles confirmed by the operator for both blades: head 350 and nut 10 on blade 1
+  (TARGET), head 170 and nut 190 on blade 2.
+- Operator, 2026-12-24: blade bolt ends 0.25 IPS per gram, 5 g minimum, 16 g maximum. Hub ends take a
+  small (15 g), medium (20 g) or large (25 g) weight, about 0.25 IPS per 5 g change. The radii above
+  would give the hub ends about a third of the blade bolts per gram rather than a fifth; unresolved.

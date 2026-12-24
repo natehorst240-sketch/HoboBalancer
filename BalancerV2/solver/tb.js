@@ -40,7 +40,7 @@
       // Operator, 2026-12-24: lateral is hard to correct at flat pitch and responds far more
       // consistently with collective raised to about 20% torque, so the two are separate regimes.
       // Halving the flat-pitch weight and doubling its scatter are our choices, not measured.
-      regimes: [Object.assign(reg('GND', false, { lat: 'GND LT', vert: null }), { weight: 0.5, scatter: 2 }), reg('GND 20%', false, { lat: null, vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
+      regimes: [Object.assign(reg('GND', false, { lat: 'GND LT', vert: null }), { latWeight: 0.5, scatter: 2 }), reg('GND 20%', false, { lat: null, vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
         reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
       ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'], perRpm: 1.5 }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 800, bolt: 400, adjacentOnly: true } },
       limits: { vib: 0.2, track: 0.5 },
@@ -157,7 +157,7 @@
       });
       out.scale[g] = best.s;
       best.rs.forEach(r => {
-        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight, fwd: !!r.reg.fwd, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
+        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight * (r.kind === 'lat' && r.reg.latWeight != null ? r.reg.latWeight : 1), fwd: !!r.reg.fwd, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
         out.score.push(...r.score);
       });
     });
@@ -214,7 +214,13 @@
 
   // True once any forward speed has a vibration reading; the 407 procedure needs one to diagnose.
   T.inFlight = fit => fit.channels.some(c => c.have && c.fwd && c.weight > 0 && c.kind !== 'track');
-  T.compileCost = function (cfg, fit) {
+  // The manual puts the blades in track with pitch links on the ground and in hover before anything
+  // else, and gives no figure for what that does to ground vibration. Charging for that unknown made
+  // the optimizer leave a ground split alone, so there, a pitch link effect whose direction is not
+  // known yet is not held against using the links. Forward flight still charges it: tabs work there.
+  T.costFit = fit => ({ channels: fit.channels.map(c => (c.fwd || c.kind === 'track' || !c.have || Math.hypot(c.x[2], c.x[3]) > Math.sqrt(c.P[2][2]) ? c : Object.assign({}, c, { P: c.P.map((r, i) => r.map((v, j) => ([2, 3].includes(i) || [2, 3].includes(j) ? 0 : v))) }))) });
+  T.compileCost = function (cfg, fit0) {
+    const fit = T.costFit(fit0);
     const n = cfg.blades.length, N = 3 * n, L = cfg.limits;
     const unit = (...ix) => { const m = T.zeroMove(cfg); ix.forEach(i => { m[T.CTRLS[Math.floor(i / n)]][i % n] += 1; }); return m; };
     const used = fit.channels.filter(c => c.have && c.weight > 0);
@@ -355,7 +361,10 @@
   T.pickFewest = function (cfg, fit, ladder, full, room) {
     room = room || 0.75; if (!T.over(cfg, T.predict(cfg, fit, null)).length) return 0;
     const J0 = ladder[0].cost, bad = m => T.over(cfg, T.predict(cfg, fit, m), room).length, k = ladder.findIndex(l => !bad(l.move));
-    return k >= 0 || !bad(full.move) ? k : ladder.findIndex(l => J0 - l.cost >= 0.9 * (J0 - full.cost));
+    if (k >= 0 || !bad(full.move)) return k;
+    // Never settle for fewer changes that leave more tracks over the limit than the full move would.
+    const split = m => T.over(cfg, T.predict(cfg, fit, m)).filter(p => p.kind === 'track').length, s0 = split(full.move);
+    return ladder.findIndex(l => J0 - l.cost >= 0.9 * (J0 - full.cost) && split(l.move) <= s0);
   };
   // Blades where the tab and pitch link go opposite ways, which the 407 procedure treats as a sign
   // that fewer changes would do.
@@ -376,6 +385,25 @@
     const [x] = a.flights.splice(k, 1), next = a.flights[k] || a.draft;
     if (next.baseline) { if (made) add(a.start, x.move); return; }
     if (x.baseline || k === 0) { add(a.start, next.move); next.move = T.zeroMove(cfg); next.baseline = true; } else if (made) add(next.move, x.move);
+  };
+
+  // Target NR in percent from "Rotor RPM in Autorotation", Fig. 3 of 0B-A-18-10-01-00A-373A-A issue
+  // 013 (75 KIAS, collective full down). Traced from the figure: temperature and pressure altitude
+  // give a point on the shared axis (x, in image pixels), then x and weight give NR. The fits stay
+  // within 0.04% and 0.06% NR of the traced lines. Nothing is extrapolated: off the chart, no target.
+  T.autoTarget = function (oat, pa, kg) {
+    if (!(pa >= 0 && pa <= 10000)) return { why: 'Pressure altitude must be 0 to 10,000 ft on this chart.' };
+    const hot = 50 - pa / 500;
+    if (!(oat >= -40 && oat <= hot)) return { why: `At ${pa} ft the chart covers -40 to ${Math.floor(hot)} °C.` };
+    if (!(kg >= 2000 && kg <= 3200)) return { why: 'Gross weight must be 2000 to 3200 kg (4410 to 7054 lb) on this chart.' };
+    const u = (oat - 5) / 45, v = (pa - 5000) / 5000;
+    const x = 598.76 - 293.252 * v + 1.237 * v * v + 0.058 * v ** 3 - 253.559 * u + 11.162 * u * v - 0.037 * u * v * v + 25.61 * u * u - 1.236 * u * u * v - 3.358 * u ** 3;
+    if (x > 1168) return { why: 'These conditions are off the edge of the chart.' };
+    const w = kg - 2000, nr = 115.78753 - 0.024686985 * x + 0.014837832 * w + 4.831145e-8 * w * x;
+    // maxKg: the weight where this temperature and altitude meet the 110% line, if the chart has one.
+    if (nr > 110.05) { const top = 2000 + (110 - 115.78753 + 0.024686985 * x) / (0.014837832 + 4.831145e-8 * x); return { why: 'The chart reads above its 110% maximum here.', maxKg: top >= 2000 ? top : null }; }
+    if (nr < 94.95) return { why: 'The chart reads below its 95% minimum here. Pick a higher weight, altitude or temperature.' };
+    return { nr: Math.round(nr * 10) / 10 };
   };
 
   // Rule breaks in a move, whoever proposed it.
@@ -464,6 +492,72 @@
       else cur.move[c] = add;
     });
     return { flights, notes };
+  };
+
+  // ---- tail rotor ----
+  // Wheel: twelve positions, at most four bolts, 25 g each with bolt and nut, 100 g in all, 0.2 IPS
+  // (AN-MV2-A109 p. 6). Angles are the wheel's: 360 at the taped blade, counting against rotation.
+  // Blade bolts (operator, 2026-10-22, not in the app note): washers under the head, on the leading
+  // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each; a gram does four times what
+  // it does on the wheel. Starting effect 16 g/IPS at 120 is MicroVib's group file, so its spread is
+  // wide. One effect is learned for both places; the factor of four is taken as given.
+  // Hub ends (operator, 2026-12-24): one weight each, 15, 20 or 25 g, about 0.25 IPS per 5 g. That is
+  // 0.05 IPS per gram against the wheel's starting 1/16, so 0.8. Photos put them 1.7 times as far out
+  // as the wheel holes, which would mean more; the operator's figure is used.
+  const TL = T.tail = { hubX: 0.8, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
+  TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })), [315, 135].map(angle => ({ kind: 'hub', angle })));
+  TL.mult = s => ({ bolt: TL.boltX, hub: TL.hubX }[s.kind] || 1);
+  TL.zero = () => TL.stations.map(() => 0);
+  // Hour on a clock face for someone standing at the left side looking at the rotor.
+  TL.clock = angle => ((360 - angle) / 30 + 12) % 12 || 12;
+  const tlW = u => TL.stations.reduce((s, q, i) => { const g = (+u[i] || 0) * TL.mult(q); return [s[0] + g * Math.cos(q.angle * D2R), s[1] - g * Math.sin(q.angle * D2R)]; }, [0, 0]);
+  TL.fit = function (runs) {
+    const none = { sens: null, tach: 0, sd: 1e-6 }, cfg = { blades: TL.stations.map(s => ({ angle: s.angle })), noise: { vib: 0.03, vibDrift: 0.03 } };
+    const reg = { name: 'TR', seed: { lat: { pl: none, tab: none, wt: { sens: TL.seed.sens, tach: TL.seed.tach, sd: TL.seed.rel / TL.seed.sens } } } };
+    const zero = TL.zero(), fl = runs.map(r => ({ baseline: r.baseline, move: { pl: zero, tab: zero, wt: r.move.map((g, i) => (+g || 0) * TL.mult(TL.stations[i])) }, data: { TR: { lat: [r.level, r.phase] } } }));
+    let best = null; SCALES.forEach(s => { const r = runChannel(cfg, reg, 'lat', fl, s), ll = r.ll - 0.5 * (Math.log(s) / 0.7) ** 2; if (!best || ll > best.ll + 1e-9) best = { ll, r }; });
+    const f = best.r.f, ix = [0, 1, 6, 7]; return { x: ix.map(i => f.x[i]), P: ix.map(i => ix.map(j => f.P[i][j])), score: best.r.score, learned: best.r.score.some(s => s.moved) };
+  };
+  const tlAt = (fit, [zr, zi]) => { const H = [[1, 0, zr, -zi], [0, 1, zi, zr]]; return { m: H.map(h => dot(h, fit.x)), v: H.map(h => quad(fit.P, h)) }; };
+  TL.predict = (fit, u) => { const { m, v } = tlAt(fit, tlW(u)); return { level: Math.hypot(m[0], m[1]), phase: mod360(Math.atan2(m[1], m[0]) / D2R), sd: Math.sqrt((v[0] + v[1]) / 2) }; };
+  TL.effect = fit => ({ sens: 1 / Math.hypot(fit.x[2], fit.x[3]), tach: mod360(-Math.atan2(fit.x[3], fit.x[2]) / D2R) });
+  // Limits broken by what would be on the rotor.
+  TL.check = function (g) {
+    const w = [], wheel = g.slice(0, 12), n = wheel.filter(x => x > 0).length, sum = wheel.reduce((a, b) => a + b, 0);
+    if (n > TL.maxBolts) w.push(`${n} bolts on the wheel, ${TL.maxBolts} maximum`); if (sum > TL.maxWheel) w.push(`${+sum.toFixed(1)} g on the wheel, ${TL.maxWheel} g maximum`);
+    g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `${s.kind === 'hub' ? 'Hub end' : 'Blade bolt'} ${s.angle}°`;
+      if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be 0 or ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
+    return w;
+  };
+  // Best move for each number of changes (0 to 4), at most two blade-bolt stacks and two wheel
+  // positions, or the hub ends with one stack. Hub ends join only once a weight is entered on one, since
+  // an empty entry may just mean nobody looked, and they are never left empty. Unknown effects are charged, so a first move is short. Grams carry a small cost.
+  TL.ladder = function (fit, on, use) {
+    const old = new Set(TL.check(on)), [vr, vi, ar, ai] = fit.x, P = fit.P, L = TL.limit;
+    const ok = u => TL.check(on.map((g, i) => g + u[i])).every(w => old.has(w));
+    const cost = u => { const { m, v } = tlAt(fit, tlW(u)); let J = (m[0] ** 2 + m[1] ** 2 + v[0] + v[1]) / L ** 2 + 4 * Math.max(0, Math.hypot(m[0], m[1]) / L - 1) ** 2; u.forEach(x => { if (x) J += 0.03 + 0.01 * x; }); return J; };
+    // The weight vector that minimizes the expected square: -(conj(a) v + cov) / (|a|^2 + var a).
+    const den = ar * ar + ai * ai + P[2][2] + P[3][3], want = [-(ar * vr + ai * vi + P[0][2] + P[1][3]) / den, -(ar * vi - ai * vr + P[1][2] - P[0][3]) / den];
+    const best = [{ move: TL.zero(), cost: cost(TL.zero()) }], keep = u => { const n = u.filter(x => x).length; if (n > 4) return; const J = cost(u); if ((!best[n] || J < best[n].cost - 1e-12) && ok(u)) best[n] = { move: u, cost: J }; };
+    const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
+    if (use.bolt) for (let i = 0; i < 4; i++) amounts[i].forEach(d => { stacks.push([[12 + i, d]]); for (let j = i + 1; j < 4; j++) amounts[j].forEach(e => stacks.push([[12 + i, d], [12 + j, e]])); });
+    if (use.hub && (on[16] || on[17])) {
+      const h = [16, 17].map(i => [0].concat(TL.hubSizes.filter(z => z !== on[i]).map(z => z - on[i]))), one = stacks.filter(q => q.length < 2);
+      h[0].forEach(a => h[1].forEach(b => { if (a || b) one.forEach(q => stacks.push(q.concat(a ? [[16, a]] : [], b ? [[17, b]] : []))); }));
+    }
+    const dir = TL.stations.map(s => [Math.cos(s.angle * D2R), -Math.sin(s.angle * D2R)]), half = x => Math.round(x * 2) / 2, clip = (x, i) => Math.max(-Math.max(0, on[i]), Math.min(Math.max(0, TL.maxPer - on[i]), half(x)));
+    stacks.forEach(st => {
+      const u = TL.zero(); st.forEach(([i, d]) => { u[i] = d; }); keep(u); if (!use.wheel) return;
+      const w = tlW(u), rx = want[0] - w[0], ry = want[1] - w[1];
+      for (let i = 0; i < 12; i++) { const a = clip(rx * dir[i][0] + ry * dir[i][1], i); if (a) { const q = u.slice(); q[i] = a; keep(q); }
+        for (let j = i + 1; j < 12; j++) { const D = dir[i][0] * dir[j][1] - dir[i][1] * dir[j][0]; if (Math.abs(D) < 0.4) continue; const x = clip((rx * dir[j][1] - ry * dir[j][0]) / D, i), y = clip((dir[i][0] * ry - dir[i][1] * rx) / D, j); if (x && y) { const q = u.slice(); q[i] = x; q[j] = y; keep(q); } } }
+    });
+    return best;
+  };
+  // Fewest changes predicted at or under 75% of the limit, else the fewest with 90% of the gain.
+  TL.pick = function (fit, lad) {
+    const l = lad.filter(Boolean), full = Math.min(...l.map(q => q.cost)); if (TL.predict(fit, l[0].move).level <= TL.limit) return l[0].move;
+    return (l.find(q => TL.predict(fit, q.move).level <= 0.75 * TL.limit) || l.find(q => l[0].cost - q.cost >= 0.9 * (l[0].cost - full))).move;
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = T; else root.TB = T;
