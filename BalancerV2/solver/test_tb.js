@@ -49,7 +49,7 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
   const legal = tabs.filter(t => !T.tabWidens(cfg, fit, mk(t)).length), barred = tabs.filter(t => T.tabWidens(cfg, fit, mk(t)).length);
   ok(legal.length && barred.length && barred.every(t => T.cost(cfg, fit, mk(t)) === Infinity), 'moves that widen the split are refused outright: ' + barred.length + ' of 8');
   const mv = mk(legal[0]); let J = 0;
-  T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.weight * (p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2); });
+  T.predict(cfg, T.costFit(fit), mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.weight * (p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2); });
   T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += (c === 'wt' && x > 0 ? 0.04 : 0.03) + 0.1 * (x / { pl: 4, tab: 8, wt: 800 }[c]) ** 2; }));
   [['pl', 4], ['tab', 8]].forEach(([c, m]) => { J += 4 * (mv[c].reduce((x, y) => x + y, 0) / 4 / m) ** 2; }); // all blades together: autorotation RPM
   ok(near(J, T.cost(cfg, fit, mv), 1e-6 * J), 'compiled cost matches direct sum: ' + J + ' ' + T.cost(cfg, fit, mv)); }
@@ -112,6 +112,9 @@ ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T
   const c = ac(); T.removeFlight(cfg, c, 0, true); ok(c.flights[0].baseline && c.flights[0].move.wt[0] === 0 && c.start.wt[0] === 110 && sum(c) === 160, 'starting point: next takes over, totals kept');
   const e = ac(); T.removeFlight(cfg, e, 2, true); ok(e.draft.move.wt[0] === 50 && sum(e) === 160, 'last flight: move goes to the one being entered');
   const g = ac(); g.flights[2].baseline = true; g.flights[2].move = mk(0); T.removeFlight(cfg, g, 1, true); ok(sum(g) === 110 && g.flights[1].move.wt[0] === 0, 'before a later starting point: move stays installed'); }
+// Ground runs only, blades 1 in apart: the manual's first step is track with pitch links.
+for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, data: { GND: { lat: [0.6, ph], vert: [0.3, 60], track: [0, 0.5, 0, -0.5] }, 'GND 20%': { lat: [0.11, ph], vert: [0.3, 60] } } }]), z = T.zeroMove(cfg), L = T.ladder(cfg, f, z, use, 4), full = T.optimize(cfg, f, z, use), k = T.pickFewest(cfg, f, L, full), m = k < 0 ? full.move : L[k].move;
+  const s = T.predict(cfg, f, m).find(p => p.kind === 'track').spread; console.log('ground split, lateral phase', ph, JSON.stringify(m), s.toFixed(2)); ok(m.pl[1] < 0 && m.pl[3] > 0 && s < cfg.limits.track, 'ground split is closed with pitch links, phase ' + ph); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

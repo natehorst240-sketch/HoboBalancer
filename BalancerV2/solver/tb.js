@@ -40,7 +40,7 @@
       // Operator, 2026-12-24: lateral is hard to correct at flat pitch and responds far more
       // consistently with collective raised to about 20% torque, so the two are separate regimes.
       // Halving the flat-pitch weight and doubling its scatter are our choices, not measured.
-      regimes: [Object.assign(reg('GND', false, { lat: 'GND LT', vert: null }), { weight: 0.5, scatter: 2 }), reg('GND 20%', false, { lat: null, vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
+      regimes: [Object.assign(reg('GND', false, { lat: 'GND LT', vert: null }), { latWeight: 0.5, scatter: 2 }), reg('GND 20%', false, { lat: null, vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
         reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
       ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'], perRpm: 1.5 }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 800, bolt: 400, adjacentOnly: true } },
       limits: { vib: 0.2, track: 0.5 },
@@ -157,7 +157,7 @@
       });
       out.scale[g] = best.s;
       best.rs.forEach(r => {
-        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight, fwd: !!r.reg.fwd, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
+        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight * (r.kind === 'lat' && r.reg.latWeight != null ? r.reg.latWeight : 1), fwd: !!r.reg.fwd, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
         out.score.push(...r.score);
       });
     });
@@ -214,7 +214,13 @@
 
   // True once any forward speed has a vibration reading; the 407 procedure needs one to diagnose.
   T.inFlight = fit => fit.channels.some(c => c.have && c.fwd && c.weight > 0 && c.kind !== 'track');
-  T.compileCost = function (cfg, fit) {
+  // The manual puts the blades in track with pitch links on the ground and in hover before anything
+  // else, and gives no figure for what that does to ground vibration. Charging for that unknown made
+  // the optimizer leave a ground split alone, so there, a pitch link effect whose direction is not
+  // known yet is not held against using the links. Forward flight still charges it: tabs work there.
+  T.costFit = fit => ({ channels: fit.channels.map(c => (c.fwd || c.kind === 'track' || !c.have || Math.hypot(c.x[2], c.x[3]) > Math.sqrt(c.P[2][2]) ? c : Object.assign({}, c, { P: c.P.map((r, i) => r.map((v, j) => ([2, 3].includes(i) || [2, 3].includes(j) ? 0 : v))) }))) });
+  T.compileCost = function (cfg, fit0) {
+    const fit = T.costFit(fit0);
     const n = cfg.blades.length, N = 3 * n, L = cfg.limits;
     const unit = (...ix) => { const m = T.zeroMove(cfg); ix.forEach(i => { m[T.CTRLS[Math.floor(i / n)]][i % n] += 1; }); return m; };
     const used = fit.channels.filter(c => c.have && c.weight > 0);
@@ -355,7 +361,10 @@
   T.pickFewest = function (cfg, fit, ladder, full, room) {
     room = room || 0.75; if (!T.over(cfg, T.predict(cfg, fit, null)).length) return 0;
     const J0 = ladder[0].cost, bad = m => T.over(cfg, T.predict(cfg, fit, m), room).length, k = ladder.findIndex(l => !bad(l.move));
-    return k >= 0 || !bad(full.move) ? k : ladder.findIndex(l => J0 - l.cost >= 0.9 * (J0 - full.cost));
+    if (k >= 0 || !bad(full.move)) return k;
+    // Never settle for fewer changes that leave more tracks over the limit than the full move would.
+    const split = m => T.over(cfg, T.predict(cfg, fit, m)).filter(p => p.kind === 'track').length, s0 = split(full.move);
+    return ladder.findIndex(l => J0 - l.cost >= 0.9 * (J0 - full.cost) && split(l.move) <= s0);
   };
   // Blades where the tab and pitch link go opposite ways, which the 407 procedure treats as a sign
   // that fewer changes would do.
