@@ -290,3 +290,5 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
   and 2 on opposite sides; a third mark is not legible.
 - Unresolved: whether a rim hole lies on the blade line, as AN-MV2-A109 fig. 10 implies. In the
   oblique photo the nearest hole is roughly 10 deg off it. Needs a square-on photo.
+- Blade bolt angles confirmed by the operator for both blades: head 350 and nut 10 on blade 1
+  (TARGET), head 170 and nut 190 on blade 2. This does not settle the wheel hole question above.
