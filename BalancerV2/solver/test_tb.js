@@ -46,7 +46,7 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 // The precomputed cost is the same number as adding it up channel by channel.
 { const fit = T.fit(cfg, [{ baseline: true, data: plant().read(0.02) }]), L = cfg.limits;
   const mv = { pl: [1, -1, 0, 0], tab: [0, 1.5, -1.5, 0], wt: [40, 25, 0, 0] }; let J = 0;
-  T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2; });
+  T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.weight * (p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2); });
   T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += 0.03 + 0.1 * (x / { pl: 4, tab: 8, wt: 400 }[c]) ** 2; }));
   ok(near(J, T.cost(cfg, fit, mv), 1e-6 * J), 'compiled cost matches direct sum: ' + J + ' ' + T.cost(cfg, fit, mv)); }
 
@@ -74,6 +74,11 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
     const honest = T.predict(cfg, T.fit(cfg, f.flights.slice(0, x.flight)), f.flights[x.flight].move)[0].mean;
     console.log('  flight', x.flight + 1, 'this model', d(honest, x.actual).toFixed(3), 'MicroVib', d(M.vec(q.level, q.phase), x.actual).toFixed(3), 'no change', d(x.before, x.actual).toFixed(3)); });
   const g = T.flightsFromHistory(cfg, M.decodeHistory(P('A1090731.HST')), M.split); ok(g.flights.length === 1 && Object.keys(g.flights[0].data).length === 4, 'one flight, four regimes'); }
+// Flat-pitch and 20% torque ground runs stay apart, and flat pitch teaches more slowly.
+{ const h = M.decodeHistory(P('A1090021.HST')), f = T.flightsFromHistory(cfg, h, M.split, { 'GND LT': 'GND 20%' });
+  ok(f.flights.length === 8 && f.flights.every(x => x.data['GND 20%'] && !x.data.GND), 'ground runs sent to 20% torque');
+  const mv = T.zeroMove(cfg); mv.wt[0] = 100; const kept = r => T.coefficients(cfg, T.fit(cfg, [{ baseline: true, data: { [r]: { lat: [0.5, 0] } } }, { move: mv, data: { [r]: { lat: [0.3, 0] } } }])).find(x => x.regime === r && x.kind === 'lat' && x.ctrl === 'wt').kept;
+  ok(kept('GND') > kept('GND 20%'), 'flat pitch learns slower'); }
 // Track files: heights sum to zero, right task.
 { const a = T.decodeTrk(P('731H1.TRK'), M.c32), b = T.decodeTrk(P('PLOT0101.TRK'), M.c32);
   ok(a.task === 'HOV VT' && b.task === '80KT VT', 'track tasks'); ok(near(b.heights[2], 6.7375, 1e-3) && near(a.leadLag[1], 28.4117, 1e-3), 'track values');

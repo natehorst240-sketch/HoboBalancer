@@ -42,7 +42,8 @@
     <h2 id="entT">Enter a flight</h2>
     <p class="mute">Leave blank anything you did not measure. Track is each blade's height, up positive, against any reference. The MicroVib screen shows heights only as bars, so importing the saved .TRK is more exact than reading them off.</p>
     <p class="mute" id="where"></p>
-    <div class="row"><label>Import MicroVib .HST or .TRK<input type="file" id="mv" accept=".hst,.HST,.trk,.TRK"></label><button id="demo">Load simulated example</button></div>
+    <p class="mute">GND is flat pitch; GND 20% is collective raised to about 20% torque. Keep them in their own rows, because they respond differently. Flat-pitch lateral counts for less in the recommendation.</p>
+    <div class="row"><label>Import MicroVib .HST or .TRK<input type="file" id="mv" accept=".hst,.HST,.trk,.TRK"></label><label id="gBox">GND LT runs were made at<select id="gAt"><option value="GND">flat pitch</option><option value="GND 20%">about 20% torque</option></select></label><button id="demo">Load simulated example</button></div>
     <div id="trk"></div>
     <div class="scroll"><table id="ent"></table></div>
     <h3>Moves made since the previous flight</h3>
@@ -101,12 +102,13 @@
   // Track is stored in inches everywhere; these convert for the screen only.
   const tu = () => (S.tu === 'in' ? 'in' : 'mm'), tk = () => (S.tu === 'in' ? 1 : 25.4), ft = x => f(x * tk(), S.tu === 'in' ? 2 : 1), tv = x => +(x * tk()).toFixed(3);
   const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, SER = ['--s1', '--s2', '--s3', '--s4'];
-  const newAc = () => { const cfg = T.defaultConfig(); return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
+  const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
   let canStore = true, S = load(), fit, now, plan, alt = 'best', edit = -1, opts = {};
   function valid(o) { return o && o.v === 1 && o.ac && o.ac[o.cur] && Object.values(o.ac).every(a => { try { check(a.cfg); return Array.isArray(a.flights) && a.start && a.draft && a.flights.every(x => x && x.data && x.move); } catch (e) { return false; } }); }
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY)); if (valid(o)) return upgrade(o); } catch (e) { /* first use or storage blocked */ } return { v: 1, cur: 'My aircraft', ac: { 'My aircraft': newAc() } }; }
   // Setups saved before the blade note and barrel direction existed get them if they are the A109.
-  function upgrade(o) { const d = T.defaultConfig(); Object.values(o.ac).forEach(a => { if (a.cfg.name !== d.name) return; if (a.cfg.bladeNote == null) a.cfg.bladeNote = d.bladeNote; if (!a.cfg.ctrl.pl.turn) a.cfg.ctrl.pl.turn = d.ctrl.pl.turn; }); return o; }
+  function upgrade(o) { const d = T.defaultConfig(); Object.values(o.ac).forEach(a => { if (a.cfg.name !== d.name) return; if (a.cfg.bladeNote == null) a.cfg.bladeNote = d.bladeNote; if (!a.cfg.ctrl.pl.turn) a.cfg.ctrl.pl.turn = d.ctrl.pl.turn;
+    const i = a.cfg.regimes.findIndex(r => r.name === 'GND'); if (!a.cfg.gnd20) { a.cfg.gnd20 = true; if (i >= 0 && !a.cfg.regimes.some(r => r.name === 'GND 20%')) { a.cfg.regimes.splice(i + 1, 0, d.regimes[1]); if (a.cfg.regimes[i].weight === 1) a.cfg.regimes[i].weight = 0.5; a.cfg.regimes[i].scatter = 2; } } }); return o; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { canStore = false; } }
   const A = () => S.ac[S.cur], C = () => A().cfg, say = (t, w) => { $('msg').textContent = t; $('msg').className = w ? 'warn' : 'mute'; };
   function check(c) {
@@ -131,6 +133,7 @@
     const get = (r, k, i) => { const v = d.data[r] && d.data[r][k] && d.data[r][k][i]; return v == null ? '' : k === 'track' ? tv(v) : v; };
     $('ent').innerHTML = `<tr><th>Regime</th><th>Lateral IPS</th><th>Phase</th><th>Vertical IPS</th><th>Phase</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
     $('ent').querySelectorAll('input').forEach(x => { x.oninput = () => { const r = c.regimes[+x.dataset.r].name, k = x.dataset.k; d.data[r] = d.data[r] || {}; d.data[r][k] = d.data[r][k] || (k === 'track' ? c.blades.map(() => null) : [null, null]); d.data[r][k][+x.dataset.i] = x.value === '' ? null : k === 'track' ? +x.value / tk() : +x.value; x.classList.remove('bad'); save(); }; });
+    $('gBox').style.display = c.regimes.some(r => r.name === 'GND 20%') && c.regimes.some(r => r.name === 'GND') ? '' : 'none'; $('gAt').value = S.gnd === 'GND 20%' ? S.gnd : 'GND';
     $('where').textContent = c.bladeNote || '';
     const first = edit === 0 || (edit < 0 && !A().flights.length);
     $('base').checked = first || !!d.baseline; $('base').disabled = first; $('base').onchange = () => { d.baseline = $('base').checked; $('mvBox').style.display = d.baseline ? 'none' : ''; save(); };
@@ -244,19 +247,22 @@
   $('acNew').onclick = () => { const n = (prompt('Tail number') || '').trim(); if (!n) return; if (!Object.prototype.hasOwnProperty.call(S.ac, n)) S.ac[n] = newAc(); S.cur = n; edit = -1; plan = null; alt = 'best'; save(); renderAll(); };
   $('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'track-balance-backup.json'; a.click(); };
   $('imp').onchange = async ev => { const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; let o; try { o = JSON.parse(await x.text()); } catch (e) { /* reported below */ } if (!valid(o)) return say('That file is not a backup from this page.', true); if (!confirm('Replace everything on this page with the backup?')) return; S = upgrade(o); edit = -1; plan = null; alt = 'best'; save(); renderAll(); say('Backup loaded.'); };
+  const gAt = () => ($('gBox').style.display === 'none' ? null : $('gAt').value);
+  $('gAt').onchange = () => { S.gnd = $('gAt').value; save(); };
   $('mv').onchange = async ev => {
     const x = ev.target.files[0]; ev.target.value = ''; if (!x) return; if (edit >= 0) return say('Finish or cancel editing the flight first.', true);
     const buf = new Uint8Array(await x.arrayBuffer()), t = T.decodeTrk(buf, M.c32);
     if (t) return askTrack(x.name, t);
-    let r; try { r = buf.length > 1816 && T.flightsFromHistory(C(), M.decodeHistory(buf), M.split); } catch (e) { r = null; }
+    let r; try { r = buf.length > 1816 && T.flightsFromHistory(C(), M.decodeHistory(buf), M.split, gAt() && { 'GND LT': gAt() }); } catch (e) { r = null; }
     if (!r || !r.flights.length) return say(`${x.name}: no usable main-rotor runs or track found.`, true);
     r.flights.forEach(q => { q.when = q.when.toISOString(); });
     const a = A(), have = new Set(a.flights.map(q => q.when)); if (r.flights.some(q => have.has(q.when))) return say(`${x.name} is already in the log.`, true);
     a.flights.push(...r.flights); plan = null; alt = 'best'; save(); renderAll();
-    say(`${x.name}: ${r.flights.length} flight${r.flights.length > 1 ? 's' : ''} imported. Check "Installed now" below, because the file only holds changes. ${r.notes.join(' ')}`, r.notes.length > 0);
+    const g = gAt() && r.flights.some(q => q.data[gAt()]) ? `GND LT runs went under ${gAt()}. ` : '';
+    say(`${g}${x.name}: ${r.flights.length} flight${r.flights.length > 1 ? 's' : ''} imported. Check "Installed now" below, because the file only holds changes. ${r.notes.join(' ')}`, r.notes.length > 0);
   };
   function askTrack(name, t) {
-    const c = C(), ri = c.regimes.findIndex(r => r.tasks && Object.values(r.tasks).includes(t.task));
+    const c = C(), ri = c.regimes.findIndex(r => (t.task === 'GND LT' && gAt() ? r.name === gAt() : r.tasks && Object.values(r.tasks).includes(t.task)));
     if (t.heights.length !== c.blades.length) return say(`${name}: has ${t.heights.length} blades, this setup has ${c.blades.length}.`, true);
     // The MicroVib shows track in mm or inches by its own setting. More than 6 can only be mm;
     // anything smaller could be either, and a wrong guess hides a bad track, so ask.

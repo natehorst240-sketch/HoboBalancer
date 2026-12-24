@@ -27,7 +27,10 @@
       // Names are positions, not particular blades (AN-MV2-A109 fig. 5-7, and the operator).
       bladeNote: 'Blade names are positions with the magnetic pickup over the interrupter, seen from above: TARGET 45° forward-right, A aft-right, B aft-left, C forward-left. The tracker shows them in the order Target, A, B, C.',
       blades: [{ name: 'TARGET', angle: 0 }, { name: 'BLD A', angle: 90 }, { name: 'BLD B', angle: 180 }, { name: 'BLD C', angle: 270 }],
-      regimes: [reg('GND', false, { lat: 'GND LT', vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
+      // Operator, 2026-12-24: lateral is hard to correct at flat pitch and responds far more
+      // consistently with collective raised to about 20% torque, so the two are separate regimes.
+      // Halving the flat-pitch weight and doubling its scatter are our choices, not measured.
+      regimes: [Object.assign(reg('GND', false, { lat: 'GND LT', vert: null }), { weight: 0.5, scatter: 2 }), reg('GND 20%', false, { lat: null, vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
         reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
       ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'] }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 400, adjacentOnly: true } },
       limits: { vib: 0.2, track: 0.5 },
@@ -102,7 +105,7 @@
     const n = cfg.blades.length, isT = kind === 'track', k = isT ? n : 2;
     const f = isT ? newTrack(cfg, reg.seed.track) : newVib(reg.seed[kind]);
     f.have = false;
-    const R = ((isT ? cfg.noise.track : cfg.noise.vib) * scale) ** 2, Q = ((isT ? cfg.noise.trackDrift : cfg.noise.vibDrift) * scale) ** 2;
+    const R = ((isT ? cfg.noise.track : cfg.noise.vib * (reg.scatter || 1)) * scale) ** 2, Q = ((isT ? cfg.noise.trackDrift : cfg.noise.vibDrift) * scale) ** 2;
     const score = []; let ll = 0, cum = T.zeroMove(cfg);
     flights.forEach((fl, fi) => {
       const rowsOf = isT ? trackRows : vibRows;
@@ -308,14 +311,15 @@
 
   // Decoded .HST (MV2.decodeHistory) to flights. A new flight starts when a task repeats; the
   // change entered against any of its tasks is the move before it, counted once.
-  T.flightsFromHistory = function (cfg, hist, split) {
+  // `place` sends a task to another regime, e.g. { 'GND LT': 'GND 20%' }.
+  T.flightsFromHistory = function (cfg, hist, split, place) {
     const flights = [], notes = [], lastOf = {}, n = cfg.blades.length; let cur = null;
     const where = {}; cfg.regimes.forEach(r => ['lat', 'vert'].forEach(k => { if (r.tasks && r.tasks[k]) where[r.tasks[k]] = [r.name, k]; }));
     hist.runs.slice().sort((a, b) => a.when - b.when).forEach(r => {
       const w = where[r.task];
       if (!w) { notes.push(`${r.task}: not a main-rotor regime in Setup, skipped`); return; }
       if (!r.verified) { notes.push(`${r.task} ${r.when.toISOString()}: failed the record checks (${r.problems.join('; ')}), skipped`); return; }
-      const [reg, kind] = w;
+      const reg = (place && place[r.task]) || w[0], kind = w[1];
       if (!cur || (cur.data[reg] && cur.data[reg][kind])) { cur = { when: r.when, baseline: !flights.length, move: T.zeroMove(cfg), data: {} }; flights.push(cur); }
       cur.data[reg] = cur.data[reg] || {}; cur.data[reg][kind] = [r.level, r.phase];
       const prev = lastOf[r.task]; lastOf[r.task] = r;

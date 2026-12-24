@@ -6,7 +6,7 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.goto('file://' + (process.env.PAGE || S + '/solver/flight.html'));
   await p.click('#saveF'); ok(/at least one/.test(await txt('#msg')), 'empty flight refused');
   await p.fill(cell(0, 'lat', 0), '0.4'); await p.click('#saveF'); ok(/both level and phase/.test(await txt('#msg')), 'level without phase refused');
-  await p.fill(cell(0, 'lat', 1), '200'); for (let i = 0; i < 4; i++) await p.fill(cell(1, 'track', i), String([18, 0, 0, 0][i])); await p.click('#saveF');
+  await p.fill(cell(0, 'lat', 1), '200'); for (let i = 0; i < 4; i++) await p.fill(cell(2, 'track', i), String([18, 0, 0, 0][i])); await p.click('#saveF');
   ok(/TARGET.*shorten/.test(await txt('#doList')), 'high blade shortened: ' + await txt('#doList')); ok(/add|g/.test(await txt('#doList')), 'weight proposed');
   ok(/shorten, barrel counterclockwise/.test(await txt('#doList')), 'barrel direction shown');
   await p.fill('#marks [data-m="0"]', 'red <b>'); await p.dispatchEvent('#marks [data-m="0"]', 'change');
@@ -18,14 +18,18 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.fill(cell(0, 'lat', 0), '0.1'); await p.fill(cell(0, 'lat', 1), '190'); await p.click('#saveF'); ok(/typical miss/.test(await txt('#scN')), 'scorecard filled');
   await p.click('#acNew'); ok(await p.$eval('#ac', e => e.value) === 'N123' && /No flights/.test(await txt('#log')), 'new aircraft starts empty');
   await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /imported/.test(document.querySelector('#msg').textContent)); ok(/8 flights imported/.test(await txt('#msg')), 'history imported');
+  ok(/under GND\. /.test(await txt('#msg')), 'ground runs placed at flat pitch');
   await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /already/.test(document.querySelector('#msg').textContent)); ok(true, 'second import refused');
-  await p.setInputFiles('#mv', S + '/profiles/PLOT0101.TRK'); await p.waitForSelector('#tGo'); ok(/spread 14\.07/.test(await txt('#trk')), 'track file read'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(2, 'track', 2), e => +e.value) - 6.738) < 0.002, 'track placed in 80KT, mm');
-  await p.selectOption('#tu', 'in'); ok(Math.abs(await p.$eval(cell(2, 'track', 2), e => +e.value) - 0.265) < 0.001 && await p.$eval('[data-p="limits.track"]', e => +e.value) === 0.5, 'inches view converts entry and limit');
+  await p.setInputFiles('#mv', S + '/profiles/PLOT0101.TRK'); await p.waitForSelector('#tGo'); ok(/spread 14\.07/.test(await txt('#trk')), 'track file read'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(3, 'track', 2), e => +e.value) - 6.738) < 0.002, 'track placed in 80KT, mm');
+  await p.selectOption('#tu', 'in'); ok(Math.abs(await p.$eval(cell(3, 'track', 2), e => +e.value) - 0.265) < 0.001 && await p.$eval('[data-p="limits.track"]', e => +e.value) === 0.5, 'inches view converts entry and limit');
   await p.selectOption('#tu', 'mm'); ok(await p.$eval('[data-p="limits.track"]', e => +e.value) === 12.7, 'mm view shows the 12.7 mm limit');
   await p.setInputFiles('#mv', S + '/profiles/731H1.TRK'); await p.waitForFunction(() => /Over 50 mm/.test(document.querySelector('#trk').textContent)); ok(true, 'extreme track file flagged'); await p.click('#tNo');
   const small = [...require('fs').readFileSync(S + '/profiles/PLOT0101.TRK')]; for (let i = 0; i < 4; i++) small[0x28 + 4 * i] -= 3; // heights / 8: 1.76 spread
   await p.setInputFiles('#mv', { name: 'SMALL.TRK', mimeType: 'application/octet-stream', buffer: Buffer.from(small) }); await p.waitForFunction(() => /SMALL/.test(document.querySelector('#trk').textContent)); await p.click('#tGo'); ok(/unit first/.test(await txt('#msg')), 'ambiguous track unit must be chosen');
-  await p.selectOption('#tU', 'in'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(2, 'track', 2), e => +e.value) - 6.7375 / 8 * 25.4) < 0.01, 'inches file converted');
+  await p.selectOption('#tU', 'in'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(3, 'track', 2), e => +e.value) - 6.7375 / 8 * 25.4) < 0.01, 'inches file converted');
+  await p.click('#acNew'); await p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); const n = JSON.parse(JSON.stringify(o.ac.N123)); n.cfg.regimes = n.cfg.regimes.filter(r => r.name !== 'GND 20%'); n.cfg.regimes[0].weight = 1; delete n.cfg.gnd20; n.flights = []; o.ac.OLD = n; o.cur = 'OLD'; localStorage.setItem('hobo-flight', JSON.stringify(o)); });
+  await p.reload(); ok(/GND 20%/.test(await txt('#ent')), 'older saved setup gains the 20% torque row');
+  await p.selectOption('#gAt', 'GND 20%'); await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /under GND 20%/.test(document.querySelector('#msg').textContent)); ok(/GND 20% lateral/.test(await txt('#cV')) && !/GND lateral/.test(await txt('#cV')), 'ground runs can go under 20% torque');
   await p.click('#demo'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
   await p.setViewportSize({ width: 390, height: 844 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways page scroll on a phone');
   ok(!errs.length, 'no page errors ' + errs.join('; ')); await b.close();
