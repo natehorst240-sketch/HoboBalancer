@@ -26,7 +26,7 @@
   .key { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; } .key i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
   .pane { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); } [hidden] { display:none !important; } #tabs { display:flex; flex:1 1 100%; gap:4px; overflow-x:auto; margin-bottom:-12px; } #tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; padding:10px 5px; font-size:14px; color:var(--mute); white-space:nowrap; } #tabs button[aria-selected=true] { color:var(--ink); font-weight:600; border-color:var(--acc); }
   .grid { display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); margin-top:10px; } .grid svg { max-width:440px; } .vals td,.vals th { padding:3px 10px 3px 0; border:0; } .vals i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; } .key i.bar { border-radius:2px; width:18px; height:8px; vertical-align:0; }
-  .big b { display:block; font-size:40px; line-height:1.15; } .res { font-size:22px; font-weight:700; } .pass { color:var(--acc); } .fail { color:var(--warn); } #autoC input, #tlL, #tlP { width:130px; } #tlF g[role=button]:focus-visible { outline:2px solid var(--s1); }
+  .big b { display:block; font-size:40px; line-height:1.15; } .res { font-size:22px; font-weight:700; } .pass { color:var(--acc); } .fail { color:var(--warn); } #autoC input, #tlL, #tlP { width:130px; } #tlF g[role=button] > :not(:first-child) { pointer-events:none; } #tlF g[role=button]:focus-visible { outline:2px solid var(--s1); }
   #tip { position:fixed; pointer-events:none; background:var(--ink); color:var(--card); padding:5px 8px; border-radius:6px; font-size:13px; display:none; z-index:9; } summary { cursor:pointer; font-weight:600; }
 </style>
 </head>
@@ -213,6 +213,21 @@
     el.innerHTML = '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + T.CTRLS.map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>` + c.blades.map((b, i) => `<td><input type="number" step="any" aria-label="${T.CTRL_NAMES[k]} ${esc(b.name)}" data-k="${k}" data-i="${i}" value="${mv[k][i] || ''}" placeholder="0"></td>`).join('') + '</tr>').join('');
     el.querySelectorAll('input').forEach(x => { x.oninput = () => { mv[x.dataset.k][+x.dataset.i] = +x.value || 0; on(); }; });
   }
+  // Redraw in place. A box reports its change while the next one is being tapped; replacing that next
+  // box would lose the tap, and on a phone the keyboard with it.
+  function morph(a, b) {
+    const o = [...a.childNodes], n = [...b.childNodes];
+    n.forEach((y, i) => {
+      const x = o[i]; if (!x) { a.appendChild(y); return; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || x.type !== y.type) { a.replaceChild(y, x); return; }
+      if (x.nodeType !== 1) { if (x.data !== y.data) x.data = y.data; return; }
+      [...x.attributes].forEach(t => { if (!y.hasAttribute(t.name)) x.removeAttribute(t.name); });
+      [...y.attributes].forEach(t => { if (x.getAttribute(t.name) !== t.value) x.setAttribute(t.name, t.value); });
+      const v = y.value; morph(x, y); if (['INPUT', 'SELECT'].includes(x.nodeName) && x.value !== v) x.value = v;
+    });
+    o.slice(n.length).forEach(x => x.remove());
+  }
+  function put(id, html) { const t = document.createElement('div'); t.innerHTML = html; morph($(id), t); }
   function renderEntry() {
     const c = C(), d = A().draft, edit = editing();
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
@@ -366,7 +381,7 @@
     tFit = t.runs.length ? TL.fit(t.runs) : null; tOpt = {};
     if (tFit && !tPending()) { Object.keys(USE).forEach(k => { tOpt[k] = TL.pick(tFit, TL.ladder(tFit, on, USE[k][1])); }); if (tAlt === 'auto') { tAlt = 'rec'; tPlan = null; } }
     if (!tPlan || tPending()) tPlan = (tOpt[tAlt] || TL.zero()).slice();
-    $('tlO').innerHTML = Object.keys(tOpt).map(k => { const p = TL.predict(tFit, tOpt[k]); return `<button data-o="${k}" class="${k === tAlt ? 'on' : ''}" aria-pressed="${k === tAlt}">${USE[k][0]}<br><span class="mute">${tOpt[k].some(x => x) ? f(p.level, 2) + ' IPS after' : 'no move'}</span></button>`; }).join('');
+    put('tlO', Object.keys(tOpt).map(k => { const p = TL.predict(tFit, tOpt[k]); return `<button data-o="${k}" class="${k === tAlt ? 'on' : ''}" aria-pressed="${k === tAlt}">${USE[k][0]}<br><span class="mute">${tOpt[k].some(x => x) ? f(p.level, 2) + ' IPS after' : 'no move'}</span></button>`; }).join(''));
     $('tlO').querySelectorAll('button').forEach(b => { b.onclick = () => { tAlt = b.dataset.o; tPlan = tOpt[tAlt].slice(); renderTail(); }; });
     const lim = TL.limit, few = tFit && !tFit.learned;
     $('tlN').innerHTML = !last ? '<p>Save a run above to get a recommendation. Tap any point to enter weight that is already on.</p>' : tPending() ? '<p><b>Move made. Run again and enter the new reading above.</b></p>' : (last.level <= lim ? `<p><b>✓ ${f(last.level, 2)} IPS is within the ${lim} IPS limit. No move is needed.</b></p>` : `<p><b>⚠ ${f(last.level, 2)} IPS is over the ${lim} IPS limit.</b></p>`) + (few && last.level > lim ? '<p class="mute">First move: this uses starting numbers, your weight effects and MicroVib\'s tach angle, which may not fit this aircraft exactly. It is kept short on purpose. Run again after it, and the page learns the real effect.</p>' : '');
@@ -407,11 +422,14 @@
       else { const right = x > CX, u = x + (right ? 27 : -27), o = right ? 'start' : 'end', l = s.kind === 'hub' ? ['Hub', 'weight'] : s.end === 'head' ? ['Bolt head', 'leading edge'] : ['Nut', 'trailing edge']; g += txt(u, y - 6, (s.kind === 'hub' ? '≈' : '') + a, { a: o, w: 700, s: 16 }) + l.map((t, k) => txt(u, y + 9 + 14 * k, t, { a: o, c: 'var(--mute)' })).join(''); }
     });
     const lg = (id, c, v) => `<linearGradient id="${id}"${v ? ' x2="0" y2="1"' : ''}>${c.map((k, n) => `<stop offset="${n / (c.length - 1)}" stop-color="${k}"/>`).join('')}</linearGradient>`;
-    $('tlF').innerHTML = `<svg viewBox="-14 0 408 704" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs>${lg('gW', ['#dfe3e7', '#ffffff', '#f4f5f7', '#cfd4d9'])}${lg('gM', ['#7c838c', '#d5d9dd', '#aeb4bb', '#6d747d'])}${lg('gD', ['#3b4048', '#7a818a', '#3b4048'])}${lg('gP', ['#e3e6e9', '#b9bfc6'], 1)}<marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`;
+    put('tlF', `<svg viewBox="-14 0 408 704" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs>${lg('gW', ['#dfe3e7', '#ffffff', '#f4f5f7', '#cfd4d9'])}${lg('gM', ['#7c838c', '#d5d9dd', '#aeb4bb', '#6d747d'])}${lg('gD', ['#3b4048', '#7a818a', '#3b4048'])}${lg('gP', ['#e3e6e9', '#b9bfc6'], 1)}<marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`);
     $('tlF').querySelectorAll('[data-s]').forEach(e => { const go = () => { tSel = +e.dataset.s; drawTail(); }; e.onclick = go; e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); $('tlF').querySelector(`[data-s="${tSel}"]`).focus(); } }; });
-    $('tlE').innerHTML = `<label>Point<select id="tlI">${TL.stations.map((s, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(s))}</option>`).join('')}</select></label><label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${on[tSel]}"></label>${tPending() ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"></label>`}`;
-    if (TL.stations[tSel].kind === 'bolt') { const w = $('tlW'), c = $('tlA'); w.placeholder = '5 to 16'; if (!on[tSel]) { w.value = ''; if (c) c.disabled = true; } }
-    if (TL.stations[tSel].kind === 'hub') { const w = on[tSel], opt = (z, v, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${hubName(z)}</option>`, sz = [0].concat(TL.hubSizes), list = sz.includes(w) ? sz : sz.concat(w); $('tlW').outerHTML = `<select id="tlW">${list.map(z => opt(z, z, z === w)).join('')}</select>`; if ($('tlA')) { $('tlA').parentNode.firstChild.data = 'Change to'; $('tlA').outerHTML = `<select id="tlA"${w ? '' : ' disabled'}>${(w ? list.filter(z => z) : [0]).map(z => opt(z, z - w, z - w === tPlan[tSel])).join('')}</select>`; } }
+    const st = TL.stations[tSel], cur = on[tSel], pend = tPending(), opt = (z, v, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${hubName(z)}</option>`, sz = [0].concat(TL.hubSizes), list = sz.includes(cur) ? sz : sz.concat(cur), bolt = st.kind === 'bolt';
+    put('tlE', `<label>Point<select id="tlI">${TL.stations.map((q, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(q))}</option>`).join('')}</select></label>` + (st.kind === 'hub'
+      ? `<label>On now, g<select id="tlW">${list.map(z => opt(z, z, z === cur)).join('')}</select></label>${pend ? '' : `<label>Change to<select id="tlA"${cur ? '' : ' disabled'}>${(cur ? list.filter(z => z) : [0]).map(z => opt(z, z - cur, z - cur === tPlan[tSel])).join('')}</select></label>`}`
+      : `<label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${bolt && !cur ? '' : cur}" placeholder="${bolt ? '5 to 16' : '0'}"></label>${pend ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"${bolt && !cur ? ' disabled' : ''}></label>`}`));
+    // Unlock the change box while typing, so it takes the very next tap.
+    if (bolt && !cur && $('tlA')) $('tlW').oninput = () => { $('tlA').disabled = !(+$('tlW').value > 0); }; else $('tlW').oninput = null;
     $('tlI').onchange = () => { tSel = +$('tlI').value; drawTail(); };
     $('tlW').onchange = () => { if (!(+$('tlW').value >= 0)) return drawTail(); tail().start[tSel] += +$('tlW').value - tOn()[tSel]; tAlt = 'auto'; save(); renderTail(); };
     if ($('tlA')) $('tlA').onchange = () => { tPlan[tSel] = +$('tlA').value || 0; tAlt = ''; $('tlO').querySelectorAll('button').forEach(b => { b.className = ''; b.setAttribute('aria-pressed', 'false'); }); drawTail(); };
@@ -461,16 +479,16 @@
   }
   function renderSetup() {
     const c = C(), n = installed();
-    $('inst').innerHTML = '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + ['tab', 'wt'].map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>${c.blades.map((b, i) => `<td><input type="number" step="any" data-k="${k}" data-i="${i}" aria-label="Installed ${T.CTRL_NAMES[k]} ${esc(b.name)}" value="${n[k][i]}"></td>`).join('')}</tr>`).join('');
+    put('inst', '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + ['tab', 'wt'].map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>${c.blades.map((b, i) => `<td><input type="number" step="any" data-k="${k}" data-i="${i}" aria-label="Installed ${T.CTRL_NAMES[k]} ${esc(b.name)}" value="${n[k][i]}"></td>`).join('')}</tr>`).join(''));
     $('inst').querySelectorAll('input').forEach(x => { x.onchange = () => { const k = x.dataset.k, i = +x.dataset.i; A().start[k][i] += (+x.value || 0) - installed()[k][i]; plan = null; alt = 'auto'; save(); renderAll(); }; });
-    $('marks').innerHTML = c.blades.map((b, i) => `<label>${esc(b.name)}<input type="text" maxlength="20" style="width:130px" data-m="${i}" value="${esc(b.mark || '')}"></label>`).join('');
+    put('marks', c.blades.map((b, i) => `<label>${esc(b.name)}<input type="text" maxlength="20" style="width:130px" data-m="${i}" value="${esc(b.mark || '')}"></label>`).join(''));
     $('marks').querySelectorAll('input').forEach(x => { x.onchange = () => { c.blades[+x.dataset.m].mark = x.value.trim(); save(); renderAll(); }; });
     const F = [['limits.vib', 'Vibration limit, IPS'], ['limits.track', 'Track spread limit, ' + tu()], ['ctrl.pl.step', 'Pitch link step'], ['ctrl.pl.maxMove', 'Pitch link max per move'], ['ctrl.tab.step', 'Tab step, deg'], ['ctrl.tab.max', 'Tab max, ± deg'], ['ctrl.wt.step', 'Weight step, g'], ['ctrl.wt.max', 'Weight max per blade, g'], ['noise.vib', 'Reading repeatability, IPS'], ['noise.track', 'Track repeatability, ' + tu()]];
     const lk = p => (p.endsWith('.track') ? tk() : 1);
     const ref = p => { const a = p.split('.'), k = a.pop(); return [a.reduce((o, q) => o[q], c), k]; };
-    $('lim').innerHTML = F.map(([p, l]) => { const [o, k] = ref(p); return `<label>${l}<input type="number" step="any" style="width:130px" data-p="${p}" value="${+(o[k] * lk(p)).toFixed(4)}"></label>`; }).join('');
+    put('lim', F.map(([p, l]) => { const [o, k] = ref(p); return `<label>${l}<input type="number" step="any" style="width:130px" data-p="${p}" value="${+(o[k] * lk(p)).toFixed(4)}"></label>`; }).join(''));
     $('lim').querySelectorAll('input').forEach(x => { x.onchange = () => { const [o, k] = ref(x.dataset.p); if (!(+x.value > 0)) { x.value = +(o[k] * lk(x.dataset.p)).toFixed(4); return say('That value must be above 0.', true); } o[k] = +x.value / lk(x.dataset.p); plan = null; alt = 'auto'; save(); renderAll(); }; });
-    $('wts').innerHTML = c.regimes.map((r, i) => `<label>${esc(r.name)}<select data-w="${i}">${[[0, 'Ignore'], [0.5, 'Half'], [1, 'Normal'], [2, 'Double']].concat([0, 0.5, 1, 2].includes(r.weight) ? [] : [[r.weight, r.weight + ' times']]).map(([v, t]) => `<option value="${v}"${v === r.weight ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('');
+    put('wts', c.regimes.map((r, i) => `<label>${esc(r.name)}<select data-w="${i}">${[[0, 'Ignore'], [0.5, 'Half'], [1, 'Normal'], [2, 'Double']].concat([0, 0.5, 1, 2].includes(r.weight) ? [] : [[r.weight, r.weight + ' times']]).map(([v, t]) => `<option value="${v}"${v === r.weight ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join(''));
     $('wts').querySelectorAll('select').forEach(x => { x.onchange = () => { c.regimes[+x.dataset.w].weight = Math.max(0, +x.value || 0); plan = null; alt = 'auto'; save(); renderAll(); }; });
     $('cfg').value = JSON.stringify(c, null, 1);
   }
