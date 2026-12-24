@@ -1,0 +1,85 @@
+// Checks for tb.js: node test_tb.js
+const fs = require('fs'), path = require('path'), M = require('./mv2.js'), T = require('./tb.js');
+let n = 0, bad = 0; const ok = (c, m) => { n++; if (!c) { bad++; console.log('FAIL ' + m); } };
+const near = (a, b, t) => Math.abs(a - b) <= t;
+const P = f => new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'profiles', f)));
+let seed = 1; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const gs = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+const cfg = T.defaultConfig(), use = { pl: true, tab: true, wt: true };
+
+// Convention: the model's first prediction equals mv2.js predict() for the published coefficients.
+{ const fit = T.fit(cfg, [{ baseline: true, move: T.zeroMove(cfg), data: { GND: { lat: [0.5, 100] } } }]);
+  cfg.blades.forEach((b, i) => { const mv = T.zeroMove(cfg); mv.wt[i] = 60; const p = T.predict(cfg, fit, mv)[0], q = M.predict({ level: 0.5, phase: 100, sens: 320, tach: 340 }, 60, b.angle);
+    ok(near(p.level, q.level, 1e-3) && near(p.phase, q.phase, 0.1), 'matches mv2 predict at ' + b.name); }); }
+
+// Simulated aircraft whose true effects differ from the starting values.
+function plant() {
+  const c = {}; cfg.regimes.forEach(r => { c[r.name] = {};
+    ['lat', 'vert'].forEach(k => { c[r.name][k] = { v: [0.05 * gs(), 0.05 * gs()] }; T.CTRLS.forEach(u => { const s = r.seed[k][u], a = T.seedVec(s); c[r.name][k][u] = [a[0] + s.sd * gs(), a[1] + s.sd * gs()]; }); });
+    const h = cfg.blades.map(() => 0.05 * gs()), m = h.reduce((a, b) => a + b) / 4; c[r.name].track = { h: h.map(x => x - m) };
+    T.CTRLS.forEach(u => { const s = r.seed.track[u]; c[r.name].track[u] = s.gain + s.sd * gs(); }); });
+  const self = { c,
+    apply(mv) { cfg.regimes.forEach(r => { ['lat', 'vert'].forEach(k => { const x = c[r.name][k]; T.CTRLS.forEach(u => mv[u].forEach((a, i) => { const t = -cfg.blades[i].angle * Math.PI / 180, cr = Math.cos(t), ci = Math.sin(t); x.v[0] += a * (x[u][0] * cr - x[u][1] * ci); x.v[1] += a * (x[u][0] * ci + x[u][1] * cr); })); });
+      const t = c[r.name].track; T.CTRLS.forEach(u => { const m = mv[u].reduce((a, b) => a + b) / 4; mv[u].forEach((a, i) => { t.h[i] += t[u] * (a - m); }); }); }); },
+    read(noise) { const d = {}; cfg.regimes.forEach(r => { const e = {}; ['lat', 'vert'].forEach(k => { const x = c[r.name][k].v[0] + noise * gs(), y = c[r.name][k].v[1] + noise * gs(); e[k] = [Math.hypot(x, y), M.mod360(Math.atan2(y, x) * 180 / Math.PI)]; }); e.track = c[r.name].track.h.map(h => h + noise * gs()); d[r.name] = e; }); return d; },
+    worst() { let v = 0, t = 0; cfg.regimes.forEach(r => { ['lat', 'vert'].forEach(k => { v = Math.max(v, Math.hypot(...c[r.name][k].v)); }); t = Math.max(t, Math.max(...c[r.name].track.h) - Math.min(...c[r.name].track.h)); }); return [v, t]; } };
+  // the fault is hidden misadjusted hardware plus a small part no adjustment can remove
+  self.apply({ pl: cfg.blades.map(() => Math.round(2 * gs())), tab: cfg.blades.map(() => 1.5 * gs()), wt: cfg.blades.map(() => 60 * gs()) });
+  return self;
+}
+const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b[c][i]); return o; }, {});
+{ const err = [], gain = []; let better = 0, runs = 25, t0 = Date.now(), opts = 0;
+  for (let q = 0; q < runs; q++) {
+    const pl = plant(); let inst = T.zeroMove(cfg); const log = [{ baseline: true, move: T.zeroMove(cfg), data: pl.read(0.02) }];
+    const start = pl.worst();
+    for (let k = 0; k < 5; k++) { const fit = T.fit(cfg, log), b = T.optimize(cfg, fit, inst, use); opts++;
+      ok(b.cost <= T.cost(cfg, fit, T.zeroMove(cfg)) + 1e-9, 'never proposes something worse than doing nothing');
+      ok(!T.checkMove(cfg, inst, b.move).some(w => !/net change/.test(w)), 'move obeys limits: ' + T.checkMove(cfg, inst, b.move));
+      pl.apply(b.move); inst = add(inst, b.move); log.push({ move: b.move, data: pl.read(0.02) });
+      const s = T.fit(cfg, log).score.filter(x => x.flight === k + 1 && x.kind !== 'track'); (err[k] = err[k] || []).push(...s.map(x => Math.hypot(x.pred[0] - x.actual[0], x.pred[1] - x.actual[1]))); }
+    const end = pl.worst(); if (end[0] < start[0] && end[1] < start[1]) better++; gain.push([start, end]);
+  }
+  const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1], e = err.map(a => med(a));
+  console.log('simulated: median vibration prediction error by move', e.map(x => x.toFixed(3)).join(' '), 'IPS; worst channel median', med(gain.map(g => g[0][0])).toFixed(2), '->', med(gain.map(g => g[1][0])).toFixed(2), 'IPS; worst spread', med(gain.map(g => g[0][1])).toFixed(2), '->', med(gain.map(g => g[1][1])).toFixed(2), 'in;', ((Date.now() - t0) / opts).toFixed(0), 'ms per step');
+  ok(e[4] < e[0], 'predictions improve with moves'); ok(better >= runs * 0.8, 'both vibration and track improve: ' + better + '/' + runs); }
+
+// The precomputed cost is the same number as adding it up channel by channel.
+{ const fit = T.fit(cfg, [{ baseline: true, data: plant().read(0.02) }]), L = cfg.limits;
+  const mv = { pl: [1, -1, 0, 0], tab: [0, 1.5, -1.5, 0], wt: [40, 25, 0, 0] }; let J = 0;
+  T.predict(cfg, fit, mv).forEach(p => { const e = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0); J += p.kind === 'track' ? 2 * e / L.track ** 2 + 4 * Math.max(0, p.spread / L.track - 1) ** 2 : e / L.vib ** 2 + 4 * Math.max(0, p.level / L.vib - 1) ** 2; });
+  T.CTRLS.forEach(c => mv[c].forEach(x => { if (x) J += 0.03 + 0.1 * (x / { pl: 4, tab: 8, wt: 400 }[c]) ** 2; }));
+  ok(near(J, T.cost(cfg, fit, mv), 1e-6 * J), 'compiled cost matches direct sum: ' + J + ' ' + T.cost(cfg, fit, mv)); }
+
+// Track matters: with balance already good and one blade high, it still proposes a track move.
+{ const data = {}; cfg.regimes.forEach(r => { data[r.name] = { vert: [0.05, 10], track: [0.7, 0, 0, 0] }; });
+  const fit = T.fit(cfg, [{ baseline: true, data }]), b = T.optimize(cfg, fit, T.zeroMove(cfg), use);
+  ok(b.move.pl[0] < 0, 'high TARGET blade is brought down by shortening its pitch link'); }
+// Already in limits and quiet: no work.
+{ const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
+  ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }
+// Weights installed on opposite blades get cleared to an adjacent pair or left alone, never made worse.
+{ const inst = T.zeroMove(cfg); inst.wt = [50, 0, 50, 0]; const mv = T.zeroMove(cfg); ok(T.checkMove(cfg, inst, mv).length === 1, 'non-adjacent weights flagged'); }
+
+// A negative recorded total (history import without starting weights) is not a reason to add weight.
+{ const inst = T.zeroMove(cfg); inst.wt = [0, 0, -70, 0]; const fit = T.fit(cfg, [{ baseline: true, data: { GND: { lat: [0.01, 10] } } }]);
+  ok(T.isZero(T.optimize(cfg, fit, inst, use).move), 'negative installed total ignored'); }
+// Real history: moves come across signed and per blade, and vibration round-trips.
+{ const f = T.flightsFromHistory(cfg, M.decodeHistory(P('A1090021.HST')), (m, a, b) => M.split(m, a, b));
+  ok(f.flights.length === 8, 'eight flights'); ok(near(f.flights[2].move.wt[2], 278.7, 0.01), '278.7 g at BLD B before run 3');
+  ok(near(f.flights[3].move.wt[1], 753.2, 0.01) && near(f.flights[3].move.wt[2], -753.2, 0.01), 'signed pair before run 4'); ok(near(f.flights[6].move.wt[1], -76.3, 0.01), 'removal before run 7');
+  const s = T.fit(cfg, f.flights), M1 = M.decodeHistory(P('A1090021.HST')).runs, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  console.log('A1090021 one-step errors, IPS (flights 3-8), noise scale', s.scale.vib);
+  s.score.filter(x => x.moved).forEach(x => { const p = M1[x.flight - 1], r = M1[x.flight], q = M.predict({ level: p.level, phase: p.phase, sens: p.sens, tach: p.tach }, r.change.mag, r.change.loc);
+    // refit on data before this flight only, so the noise scale cannot see the answer
+    const honest = T.predict(cfg, T.fit(cfg, f.flights.slice(0, x.flight)), f.flights[x.flight].move)[0].mean;
+    console.log('  flight', x.flight + 1, 'this model', d(honest, x.actual).toFixed(3), 'MicroVib', d(M.vec(q.level, q.phase), x.actual).toFixed(3), 'no change', d(x.before, x.actual).toFixed(3)); });
+  const g = T.flightsFromHistory(cfg, M.decodeHistory(P('A1090731.HST')), M.split); ok(g.flights.length === 1 && Object.keys(g.flights[0].data).length === 4, 'one flight, four regimes'); }
+// Track files: heights sum to zero, right task.
+{ const a = T.decodeTrk(P('731H1.TRK'), M.c32), b = T.decodeTrk(P('PLOT0101.TRK'), M.c32);
+  ok(a.task === 'HOV VT' && b.task === '80KT VT', 'track tasks'); ok(near(b.heights[2], 6.7375, 1e-3) && near(a.leadLag[1], 28.4117, 1e-3), 'track values');
+  ok(T.decodeTrk(new Uint8Array(96), M.c32) === null, 'blank track file refused'); }
+// A baseline flight forgets the vibration, keeps what was learned.
+{ const mk = (l, p) => ({ GND: { lat: [l, p] } }), mv = T.zeroMove(cfg); mv.wt[0] = 100;
+  const a = T.fit(cfg, [{ baseline: true, data: mk(0.5, 0) }, { move: mv, data: mk(0.1, 0) }]), b = T.fit(cfg, [{ baseline: true, data: mk(0.5, 0) }, { move: mv, data: mk(0.1, 0) }, { baseline: true, data: mk(1, 90) }]);
+  ok(near(a.channels[0].x[6], b.channels[0].x[6], 1e-9), 'coefficient kept over a new baseline'); ok(near(b.channels[0].x[1], 1, 1e-3), 'state restarted'); }
+console.log((bad ? 'FAIL: ' + bad + ' of ' : 'PASS: ') + n + ' checks, tb.js'); process.exit(bad ? 1 : 0);

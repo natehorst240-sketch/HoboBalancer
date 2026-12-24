@@ -1,0 +1,338 @@
+// Whole-flight track and balance model: one hardware move (pitch links, tabs, weights on every
+// blade) judged against every regime's lateral, vertical and blade track at once.
+//
+// Per vibration channel the state is [v, a_pl, a_tab, a_wt], all complex: the vibration vector and
+// the IPS-per-unit effect of each kind of adjustment. Per regime's track it is [h_1..h_n, g_pl,
+// g_tab, g_wt]: blade heights about the mean and inches-per-unit gains. A Kalman filter runs over
+// the flight log, so every move refines every coefficient by how much it could have told us.
+// Phase convention is MicroVib's, as in mv2.js predict(): dv = u/SENS at phase -(blade angle) - TACH.
+(function (root) {
+  'use strict';
+  const T = {}, D2R = Math.PI / 180;
+  const mod360 = a => ((a % 360) + 360) % 360;
+  T.CTRLS = ['pl', 'tab', 'wt'];
+  T.CTRL_NAMES = { pl: 'Pitch link', tab: 'Trim tab', wt: 'Hub weight' };
+
+  // src: 'doc' = AN-MV2-A109 / the .grp file, 'guess' = not published; zero effect assumed with a
+  // spread, so the optimizer is charged for using it until flights show what it does.
+  T.defaultConfig = function () {
+    const known = (sens, tach, rel) => ({ sens, tach, sd: rel / sens, src: 'doc' });
+    const unk = sd => ({ sens: null, tach: 0, sd, src: 'guess' });
+    const lat = () => ({ pl: unk(0.03), tab: unk(0.02), wt: known(320, 340, 0.4) });
+    const vert = fwd => ({ pl: unk(0.05), tab: fwd ? known(8, 340, 0.4) : unk(0.02), wt: unk(0.0005) });
+    const trk = fwd => ({ pl: { gain: 0.12, sd: 0.03, src: 'doc' }, tab: { gain: 0, sd: fwd ? 0.05 : 0.02, src: 'guess' }, wt: { gain: 0, sd: 0.0002, src: 'guess' } });
+    const reg = (name, fwd, tasks) => ({ name, weight: 1, tasks, seed: { lat: lat(), vert: vert(fwd), track: trk(fwd) } });
+    return {
+      name: 'A109',
+      blades: [{ name: 'TARGET', angle: 0 }, { name: 'BLD A', angle: 90 }, { name: 'BLD B', angle: 180 }, { name: 'BLD C', angle: 270 }],
+      regimes: [reg('GND', false, { lat: 'GND LT', vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
+        reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
+      ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4 }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 400, adjacentOnly: true } },
+      limits: { vib: 0.2, track: 0.5 },
+      noise: { vib: 0.03, vibDrift: 0.03, track: 0.05, trackDrift: 0.05 }
+    };
+  };
+
+  T.zeroMove = cfg => { const o = {}; T.CTRLS.forEach(c => { o[c] = cfg.blades.map(() => 0); }); return o; };
+  T.isZero = m => !m || T.CTRLS.every(c => (m[c] || []).every(x => !x));
+
+  // ---- filter ----
+  // One scalar measurement y = H x + e, var R. Returns {innov, s}.
+  function update(x, P, H, y, R) {
+    const n = x.length, PH = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) PH[i] += P[i][j] * H[j];
+    let s = R, e = y; for (let i = 0; i < n; i++) { s += H[i] * PH[i]; e -= H[i] * x[i]; }
+    for (let i = 0; i < n; i++) x[i] += PH[i] / s * e;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) P[i][j] -= PH[i] * PH[j] / s;
+    return { innov: e, s };
+  }
+  // x <- F x, P <- F P F' + Q where F is identity plus rows: rows[i] replaces row i.
+  function propagate(x, P, rows, q) {
+    const n = x.length, k = rows.length;
+    const F = []; for (let i = 0; i < n; i++) F.push(i < k ? rows[i] : x.map((_, j) => (i === j ? 1 : 0)));
+    const mul = (A, B) => A.map(r => B[0].map((_, j) => { let t = 0; for (let m = 0; m < n; m++) if (r[m]) t += r[m] * B[m][j]; return t; }));
+    const nx = F.map(r => r.reduce((t, a, j) => t + a * x[j], 0));
+    const nP = mul(mul(F, P), F[0].map((_, j) => F.map(r => r[j])));
+    for (let i = 0; i < k; i++) nP[i][i] += q;
+    return [nx, nP];
+  }
+  const quad = (P, H) => { let t = 0; for (let i = 0; i < H.length; i++) if (H[i]) for (let j = 0; j < H.length; j++) t += H[i] * P[i][j] * H[j]; return t; };
+  const dot = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += a[i] * b[i]; return t; };
+  const BIG = 100;
+
+  // Rows giving the quantities after a move: [vr, vi] or the n blade heights.
+  function vibRows(cfg, move) {
+    const r = [1, 0], i = [0, 1];
+    T.CTRLS.forEach(c => {
+      let zr = 0, zi = 0;
+      cfg.blades.forEach((b, k) => { const u = (move && move[c] && +move[c][k]) || 0; zr += u * Math.cos(b.angle * D2R); zi -= u * Math.sin(b.angle * D2R); });
+      r.push(zr, -zi); i.push(zi, zr);
+    });
+    return [r, i];
+  }
+  function trackRows(cfg, move) {
+    const n = cfg.blades.length;
+    const d = T.CTRLS.map(c => { const u = cfg.blades.map((_, k) => (move && move[c] && +move[c][k]) || 0); const m = u.reduce((a, b) => a + b, 0) / n; return u.map(x => x - m); });
+    return cfg.blades.map((_, k) => cfg.blades.map((__, j) => (j === k ? 1 : 0)).concat(d.map(x => x[k])));
+  }
+  T.seedVec = s => (s && s.sens > 0 ? [Math.cos(s.tach * D2R) / s.sens, -Math.sin(s.tach * D2R) / s.sens] : [0, 0]);
+
+  function newVib(seed) {
+    const x = [0, 0], d = [BIG, BIG];
+    T.CTRLS.forEach(c => { const a = T.seedVec(seed[c]); x.push(a[0], a[1]); d.push(seed[c].sd ** 2, seed[c].sd ** 2); });
+    return { x, P: d.map((v, i) => d.map((_, j) => (i === j ? v : 0))) };
+  }
+  function newTrack(cfg, seed) {
+    const x = cfg.blades.map(() => 0), d = cfg.blades.map(() => BIG);
+    T.CTRLS.forEach(c => { x.push(seed[c].gain || 0); d.push(seed[c].sd ** 2); });
+    return { x, P: d.map((v, i) => d.map((_, j) => (i === j ? v : 0))) };
+  }
+  function resetState(f, k) {
+    for (let i = 0; i < k; i++) { f.x[i] = 0; for (let j = 0; j < f.x.length; j++) f.P[i][j] = f.P[j][i] = i === j ? BIG : 0; }
+    f.have = false;
+  }
+
+  T.readVib = r => { if (!r || r[0] == null || r[1] == null || r[0] === '' || r[1] === '' || !isFinite(r[0]) || !isFinite(r[1])) return null; return [r[0] * Math.cos(r[1] * D2R), r[0] * Math.sin(r[1] * D2R)]; };
+  T.readTrack = (r, n) => { if (!r || r.length !== n || r.some(h => h == null || h === '' || !isFinite(h))) return null; const m = r.reduce((a, b) => a + +b, 0) / n; return r.map(h => h - m); };
+
+  // Run one channel over the log with the noise multiplied by `scale`.
+  function runChannel(cfg, reg, kind, flights, scale) {
+    const n = cfg.blades.length, isT = kind === 'track', k = isT ? n : 2;
+    const f = isT ? newTrack(cfg, reg.seed.track) : newVib(reg.seed[kind]);
+    f.have = false;
+    const R = ((isT ? cfg.noise.track : cfg.noise.vib) * scale) ** 2, Q = ((isT ? cfg.noise.trackDrift : cfg.noise.vibDrift) * scale) ** 2;
+    const score = []; let ll = 0, cum = T.zeroMove(cfg);
+    flights.forEach((fl, fi) => {
+      const rowsOf = isT ? trackRows : vibRows;
+      if (fl.baseline || fi === 0) { resetState(f, k); cum = T.zeroMove(cfg); }
+      else {
+        const p = propagate(f.x, f.P, rowsOf(cfg, fl.move), Q); f.x = p[0]; f.P = p[1];
+        T.CTRLS.forEach(c => { cum[c] = cum[c].map((v, j) => v + ((fl.move && +fl.move[c][j]) || 0)); });
+      }
+      const d = (fl.data || {})[reg.name] || {};
+      const y = isT ? T.readTrack(d.track, n) : T.readVib(d[kind]);
+      if (!y) return;
+      const pred = f.x.slice(0, k), sd = Math.sqrt(y.reduce((t, _, i) => t + f.P[i][i], 0) / k + R);
+      const had = f.have; let e2 = 0;
+      y.forEach((v, i) => {
+        const H = f.x.map((_, j) => (j === i ? 1 : 0)), u = update(f.x, f.P, H, v, R);
+        if (had) { ll -= 0.5 * (Math.log(u.s) + u.innov * u.innov / u.s); e2 += u.innov * u.innov / u.s; }
+      });
+      if (had) score.push({ flight: fi, regime: reg.name, kind, pred, actual: y, before: f.last, sd, z: Math.sqrt(e2 / k), moved: !T.isZero(cum) });
+      f.last = y; f.have = true; f.lastFlight = fi; cum = T.zeroMove(cfg);
+    });
+    return { f, score, ll };
+  }
+
+  // Fit all channels. Scatter is learned too: one multiplier on the vibration noise and one on the
+  // track noise, chosen by likelihood with a mild pull towards 1, so an aircraft that does not
+  // repeat gets wider predictions and slower learning instead of false confidence.
+  const SCALES = [1, 1.5, 2, 3, 4, 6, 8];
+  T.fit = function (cfg, flights) {
+    const out = { channels: [], score: [], scale: {} };
+    const groups = { vib: [], track: [] };
+    cfg.regimes.forEach(reg => { ['lat', 'vert', 'track'].forEach(kind => groups[kind === 'track' ? 'track' : 'vib'].push([reg, kind])); });
+    Object.keys(groups).forEach(g => {
+      let best = null;
+      SCALES.forEach(s => {
+        const rs = groups[g].map(([reg, kind]) => Object.assign(runChannel(cfg, reg, kind, flights, s), { reg, kind }));
+        const ll = rs.reduce((t, r) => t + r.ll, 0) - 0.5 * (Math.log(s) / 0.7) ** 2;
+        if (!best || ll > best.ll + 1e-9) best = { ll, rs, s };
+      });
+      out.scale[g] = best.s;
+      best.rs.forEach(r => {
+        out.channels.push({ regime: r.reg.name, kind: r.kind, weight: r.reg.weight, x: r.f.x, P: r.f.P, have: r.f.have, stale: r.f.have && r.f.lastFlight !== flights.length - 1, seed: r.reg.seed[r.kind] });
+        out.score.push(...r.score);
+      });
+    });
+    out.score.sort((a, b) => a.flight - b.flight);
+    return out;
+  };
+
+  // Every measured channel after `move` (null = as it is now).
+  T.predict = function (cfg, fit, move) {
+    return fit.channels.filter(c => c.have).map(c => {
+      const rows = c.kind === 'track' ? trackRows(cfg, move) : vibRows(cfg, move);
+      const m = rows.map(H => dot(H, c.x)), v = rows.map(H => quad(c.P, H));
+      const o = { regime: c.regime, kind: c.kind, weight: c.weight, stale: c.stale, mean: m, var: v };
+      if (c.kind === 'track') { o.spread = Math.max(...m) - Math.min(...m); o.sd = Math.sqrt(v.reduce((a, b) => a + b, 0) / v.length); }
+      else { o.level = Math.hypot(m[0], m[1]); o.phase = mod360(Math.atan2(m[1], m[0]) / D2R); o.sd = Math.sqrt((v[0] + v[1]) / 2); }
+      return o;
+    });
+  };
+
+  // Expected cost of a move: 1 per channel sitting right at its limit, uncertainty included
+  // (E|v|^2 is |mean|^2 + variance), an extra charge for being over a limit, and a small price for
+  // work. The expected-square part is exactly quadratic in the move, so it is reduced once to
+  // c + g'u + u'Qu and only the over-limit charge needs the per-channel means.
+  T.compileCost = function (cfg, fit) {
+    const n = cfg.blades.length, N = 3 * n, L = cfg.limits;
+    const unit = (...ix) => { const m = T.zeroMove(cfg); ix.forEach(i => { m[T.CTRLS[Math.floor(i / n)]][i % n] += 1; }); return m; };
+    const used = fit.channels.filter(c => c.have && c.weight > 0);
+    const at = mv => { let e = 0; const means = [];
+      T.predict(cfg, { channels: used }, mv).forEach(p => {
+        const sq = p.mean.reduce((t, m, i) => t + m * m + p.var[i], 0);
+        e += p.weight * (p.kind === 'track' ? 2 * sq / L.track ** 2 : sq / L.vib ** 2); means.push(p.mean); });
+      return { e, means }; };
+    const z = at(unit()), one = [], g = [], Q = [];
+    for (let i = 0; i < N; i++) one.push(at(unit(i)));
+    for (let i = 0; i < N; i++) { Q.push(new Array(N).fill(0)); Q[i][i] = (at(unit(i, i)).e - 2 * one[i].e + z.e) / 2; g.push(one[i].e - z.e - Q[i][i]); }
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) Q[i][j] = Q[j][i] = (at(unit(i, j)).e - one[i].e - one[j].e + z.e) / 2;
+    const ch = used.map((c, k) => ({ track: c.kind === 'track', w: c.weight, m0: z.means[k], B: z.means[k].map((m, r) => one.map(o => o.means[k][r] - m)) }));
+    const size = [cfg.ctrl.pl.maxMove, cfg.ctrl.tab.max, cfg.ctrl.wt.max];
+    return function (u) {
+      let J = z.e;
+      const nz = []; for (let i = 0; i < N; i++) if (u[i]) nz.push(i);
+      for (const i of nz) { J += g[i] * u[i]; for (const j of nz) J += u[i] * Q[i][j] * u[j]; }
+      for (const c of ch) {
+        let hi = -Infinity, lo = Infinity, sq = 0;
+        for (let r = 0; r < c.m0.length; r++) { let m = c.m0[r]; const B = c.B[r]; for (const i of nz) m += B[i] * u[i]; sq += m * m; if (m > hi) hi = m; if (m < lo) lo = m; }
+        const over = (c.track ? (hi - lo) / L.track : Math.sqrt(sq) / L.vib) - 1;
+        if (over > 0) J += c.w * 4 * over * over;
+      }
+      for (let k = 0; k < 3; k++) {
+        let sum = 0; for (let i = 0; i < n; i++) { const x = u[k * n + i]; sum += x; if (x) J += 0.03 + 0.1 * (x / size[k]) ** 2; }
+        // Moving all blades together does nothing for track or 1/rev but shifts autorotation RPM.
+        if (k < 2) J += 4 * (sum / n / size[k]) ** 2;
+      }
+      return J;
+    };
+  };
+  const flat = m => T.CTRLS.reduce((a, c) => a.concat(m[c].map(Number)), []);
+  T.cost = (cfg, fit, move) => T.compileCost(cfg, fit)(flat(move));
+
+  // Which blades may carry weight once the move is done: each adjacent pair, or no weight change.
+  function weightSets(cfg, use) {
+    const n = cfg.blades.length, none = { free: [], clear: false };
+    if (!use) return [none];
+    if (!cfg.ctrl.wt.adjacentOnly) return [{ free: cfg.blades.map((_, i) => i), clear: false }];
+    const o = [none]; for (let i = 0; i < n; i++) o.push({ free: [i, (i + 1) % n], clear: true });
+    return o;
+  }
+
+  // Best installable move. use: {pl, tab, wt} booleans. installed: hardware on the aircraft now.
+  T.optimize = function (cfg, fit, installed, use) {
+    const n = cfg.blades.length, J_ = T.compileCost(cfg, fit), at = { pl: 0, tab: n, wt: 2 * n }; let best = null;
+    weightSets(cfg, use.wt).forEach(ws => {
+      const vars = [], mv = T.zeroMove(cfg);
+      T.CTRLS.forEach(c => {
+        if (!use[c]) return;
+        const k = cfg.ctrl[c];
+        for (let i = 0; i < n; i++) {
+          let now = (installed[c] && +installed[c][i]) || 0;
+          if (c === 'wt') now = Math.max(0, now); // a negative total only means the starting weights were never entered
+          if (c === 'pl') vars.push({ c, i, lo: -k.maxMove, hi: k.maxMove, step: k.step });
+          else if (c === 'tab') vars.push({ c, i, lo: Math.min(0, -k.max - now), hi: Math.max(0, k.max - now), step: k.step });
+          else if (ws.free.includes(i)) vars.push({ c, i, lo: -now, hi: Math.max(0, k.max - now), step: k.step });
+          else if (ws.clear) mv.wt[i] = -now;
+        }
+      });
+      const u = flat(mv);
+      vars.forEach(v => { v.at = at[v.c] + v.i; });
+      let J = J_(u);
+      const attempt = ch => {
+        const old = ch.map(([v]) => u[v.at]);
+        ch.forEach(([v, x]) => { u[v.at] = Math.min(v.hi, Math.max(v.lo, x)); });
+        const j = J_(u);
+        if (j < J - 1e-9) { J = j; return true; }
+        ch.forEach(([v], q) => { u[v.at] = old[q]; });
+        return false;
+      };
+      for (const m of [32, 16, 8, 4, 2, 1, 1]) for (let it = 0; it < 40; it++) {
+        let hit = false;
+        vars.forEach(v => {
+          if (m * v.step > v.hi - v.lo) return;
+          for (const s of [-1, 1]) hit = attempt([[v, u[v.at] + s * m * v.step]]) || hit;
+          if (u[v.at]) hit = attempt([[v, 0]]) || hit;
+        });
+        if (!hit) for (let a = 0; a < vars.length; a++) for (let b = a + 1; b < vars.length; b++) {
+          const p = vars[a], q = vars[b]; if (m * p.step > p.hi - p.lo || m * q.step > q.hi - q.lo) continue;
+          for (const s of [-1, 1]) for (const t of [-1, 1]) hit = attempt([[p, u[p.at] + s * m * p.step], [q, u[q.at] + t * m * q.step]]) || hit;
+        }
+        if (!hit) break;
+      }
+      if (!best || J < best.cost - 1e-9) best = { move: { pl: u.slice(0, n), tab: u.slice(n, 2 * n), wt: u.slice(2 * n) }, cost: J };
+    });
+    return best;
+  };
+
+  // Rule breaks in a move, whoever proposed it.
+  T.checkMove = function (cfg, installed, move) {
+    const w = [], n = cfg.blades.length, fin = T.CTRLS.reduce((o, c) => { o[c] = cfg.blades.map((_, i) => ((installed[c] && +installed[c][i]) || 0) + (+move[c][i] || 0)); return o; }, {});
+    cfg.blades.forEach((b, i) => {
+      if (fin.wt[i] < -1e-9) w.push(`${b.name}: removes more weight than is recorded as installed`);
+      if (fin.wt[i] > cfg.ctrl.wt.max + 1e-9) w.push(`${b.name}: ${fin.wt[i]} g is over the ${cfg.ctrl.wt.max} g limit`);
+      if (Math.abs(fin.tab[i]) > cfg.ctrl.tab.max + 1e-9) w.push(`${b.name}: tab would be at ${fin.tab[i]} deg, over the ${cfg.ctrl.tab.max} deg limit`);
+      if (Math.abs(+move.pl[i] || 0) > cfg.ctrl.pl.maxMove) w.push(`${b.name}: pitch link move is over the ${cfg.ctrl.pl.maxMove} set in Setup`);
+    });
+    const on = []; fin.wt.forEach((x, i) => { if (x > 1e-9) on.push(i); });
+    if (cfg.ctrl.wt.adjacentOnly && (on.length > 2 || (on.length === 2 && ![1, n - 1].includes(on[1] - on[0])))) w.push('Weights would not be on two adjacent blades only');
+    const net = move.pl.reduce((a, b) => a + (+b || 0), 0);
+    if (Math.abs(net) > 1e-9) w.push(`Pitch links have a net change of ${net > 0 ? '+' : ''}${net}: this shifts autorotation RPM`);
+    return w;
+  };
+
+  // Learned coefficient next to its starting value.
+  T.coefficients = function (cfg, fit) {
+    const o = [];
+    fit.channels.forEach(c => T.CTRLS.forEach((k, i) => {
+      const isT = c.kind === 'track', b = isT ? cfg.blades.length + i : 2 + 2 * i, s = c.seed[k];
+      const sd = Math.sqrt(isT ? c.P[b][b] : (c.P[b][b] + c.P[b + 1][b + 1]) / 2), r = { regime: c.regime, kind: c.kind, ctrl: k, sd, kept: sd / s.sd, src: s.src };
+      if (isT) r.gain = c.x[b];
+      else { r.effect = Math.hypot(c.x[b], c.x[b + 1]); r.tach = mod360(-Math.atan2(c.x[b + 1], c.x[b]) / D2R); }
+      o.push(r);
+    }));
+    return o;
+  };
+
+  // ---- MicroVib files ----
+  // Blade track record (96 bytes): blade count at 0x24, then C32 heights from 0x25 and lead-lag
+  // from 0x41, each about the blade mean (they sum to zero in both files on hand, which is the
+  // check below). UNITS AND BLADE ORDER ARE NOT CONFIRMED against a MicroVib screen.
+  T.decodeTrk = function (bytes, c32) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const str = (o, n) => { let s = ''; for (let i = 0; i < n && b[o + i]; i++) s += String.fromCharCode(b[o + i]); return s; };
+    if (b.length !== 96) return null;
+    const n = b[0x24]; if (n < 2 || n > 4) return null; // only the 4-blade layout has been seen
+    const rd = o => Array.from({ length: n }, (_, i) => c32(b, o + 4 * i));
+    const h = rd(0x25), l = rd(0x41), zero = a => Math.abs(a.reduce((x, y) => x + y, 0)) < 0.01 * Math.max(1, ...a.map(Math.abs));
+    if (!h.every(isFinite) || !zero(h) || !zero(l)) return null;
+    return { group: str(2, 8), task: str(10, 8), when: new Date(Date.UTC(1980, 0, 1) + ((b[22] | b[23] << 8) * 86400 + (b[24] | b[25] << 8) * 2) * 1000), heights: h, leadLag: l };
+  };
+
+  // Decoded .HST (MV2.decodeHistory) to flights. A new flight starts when a task repeats; the
+  // change entered against any of its tasks is the move before it, counted once.
+  T.flightsFromHistory = function (cfg, hist, split) {
+    const flights = [], notes = [], lastOf = {}, n = cfg.blades.length; let cur = null;
+    const where = {}; cfg.regimes.forEach(r => ['lat', 'vert'].forEach(k => { if (r.tasks && r.tasks[k]) where[r.tasks[k]] = [r.name, k]; }));
+    hist.runs.slice().sort((a, b) => a.when - b.when).forEach(r => {
+      const w = where[r.task];
+      if (!w) { notes.push(`${r.task}: not a main-rotor regime in Setup, skipped`); return; }
+      if (!r.verified) { notes.push(`${r.task} ${r.when.toISOString()}: failed the record checks (${r.problems.join('; ')}), skipped`); return; }
+      const [reg, kind] = w;
+      if (!cur || (cur.data[reg] && cur.data[reg][kind])) { cur = { when: r.when, baseline: !flights.length, move: T.zeroMove(cfg), data: {} }; flights.push(cur); }
+      cur.data[reg] = cur.data[reg] || {}; cur.data[reg][kind] = [r.level, r.phase];
+      const prev = lastOf[r.task]; lastOf[r.task] = r;
+      if (!(Math.abs(r.change.mag) > 1e-9)) return;
+      const unit = (hist.group.tasks[r.taskIndex].positions[0] || {}).unit, c = unit === 'GRAMS' ? 'wt' : unit === 'TAB DG' ? 'tab' : null;
+      if (!c) { notes.push(`${r.task}: a change in "${unit}" units was not imported; enter it by hand`); return; }
+      if (cur.baseline) { notes.push(`${r.task}: a change before the first run in the file has nothing to compare against, skipped`); return; }
+      const vec = m => m.reduce((t, x) => [t[0] + x.amount * Math.cos(x.angle * D2R), t[1] + x.amount * Math.sin(x.angle * D2R)], [0, 0]);
+      const want = vec([{ amount: r.change.mag, angle: r.change.loc }]);
+      let mv = prev ? prev.adj.map(([amount, angle]) => ({ amount, angle })) : [];
+      const got = vec(mv);
+      if (!(Math.hypot(got[0] - want[0], got[1] - want[1]) <= 0.01 * Math.abs(r.change.mag) + 1e-6)) {
+        mv = split(r.change.mag, r.change.loc, cfg.blades);
+        notes.push(`${r.task} ${r.when.toISOString()}: the per-blade split is not in the file; used an equivalent split onto the two nearest blades`);
+      }
+      const add = cfg.blades.map(() => 0); let ok = true;
+      mv.forEach(m => { if (Math.abs(m.amount) < 1e-9) return; const i = cfg.blades.findIndex(b => mod360(b.angle - m.angle + 1) < 2); if (i < 0) ok = false; else add[i] += Math.round(m.amount * 100) / 100; });
+      if (!ok) { notes.push(`${r.task}: change position does not match a blade, skipped`); return; }
+      if (cur.move[c].some(x => x)) { if (cur.move[c].some((x, i) => Math.abs(x - add[i]) > 0.02)) notes.push(`${r.task}: change differs from the one another task recorded for the same flight; kept the first`); }
+      else cur.move[c] = add;
+    });
+    return { flights, notes };
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = T; else root.TB = T;
+})(typeof window !== 'undefined' ? window : globalThis);

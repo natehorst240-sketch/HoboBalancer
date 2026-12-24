@@ -1,0 +1,24 @@
+const { chromium } = require('playwright'); const path = require('path'), S = path.resolve(__dirname, '..', '..');
+(async () => {
+  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1200, height: 900 } })).newPage(), errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('dialog', d => d.accept('N123'));
+  const ok = (c, n) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; }, txt = s => p.$eval(s, e => e.textContent), cell = (r, k, i) => `#ent [data-r="${r}"][data-k="${k}"][data-i="${i}"]`;
+  await p.goto('file://' + (process.env.PAGE || S + '/solver/flight.html'));
+  await p.click('#saveF'); ok(/at least one/.test(await txt('#msg')), 'empty flight refused');
+  await p.fill(cell(0, 'lat', 0), '0.4'); await p.click('#saveF'); ok(/both level and phase/.test(await txt('#msg')), 'level without phase refused');
+  await p.fill(cell(0, 'lat', 1), '200'); for (let i = 0; i < 4; i++) await p.fill(cell(1, 'track', i), String([0.7, 0, 0, 0][i])); await p.click('#saveF');
+  ok(/TARGET.*shorten/.test(await txt('#doList')), 'high blade shortened: ' + await txt('#doList')); ok(/add|g/.test(await txt('#doList')), 'weight proposed');
+  const before = await txt('#pred'); await p.fill('#plan [data-k="wt"][data-i="0"]', '200'); ok(await txt('#pred') !== before, 'typing a move changes the prediction');
+  await p.fill('#plan [data-k="wt"][data-i="2"]', '200'); ok(/two adjacent/.test(await txt('#chk')), 'non-adjacent weights warned');
+  await p.click('[data-a="best"]'); await p.click('#made'); ok(await p.$eval('#mvT [data-k="pl"][data-i="0"]', e => +e.value) < 0, 'move carried to next flight');
+  await p.reload(); ok(await p.$eval('#mvT [data-k="pl"][data-i="0"]', e => +e.value) < 0, 'draft survives reload');
+  await p.fill(cell(0, 'lat', 0), '0.1'); await p.fill(cell(0, 'lat', 1), '190'); await p.click('#saveF'); ok(/typical miss/.test(await txt('#scN')), 'scorecard filled');
+  await p.click('#acNew'); ok(await p.$eval('#ac', e => e.value) === 'N123' && /No flights/.test(await txt('#log')), 'new aircraft starts empty');
+  await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /imported/.test(document.querySelector('#msg').textContent)); ok(/8 flights imported/.test(await txt('#msg')), 'history imported');
+  await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /already/.test(document.querySelector('#msg').textContent)); ok(true, 'second import refused');
+  await p.setInputFiles('#mv', S + '/profiles/PLOT0101.TRK'); await p.waitForSelector('#tGo'); await p.click('#tGo'); ok(/unit first/.test(await txt('#msg')), 'track unit must be chosen');
+  await p.selectOption('#tU', '0.0393701'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(2, 'track', 2), e => +e.value) - 0.265) < 0.001, 'track placed in 80KT');
+  await p.click('#demo'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
+  await p.setViewportSize({ width: 390, height: 844 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways page scroll on a phone');
+  ok(!errs.length, 'no page errors ' + errs.join('; ')); await b.close();
+})();
