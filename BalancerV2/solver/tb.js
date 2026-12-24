@@ -290,8 +290,8 @@
   // ---- MicroVib files ----
   // Blade track record (96 bytes): blade count at 0x24, then C32 heights from 0x25 and lead-lag
   // from 0x41, each about the blade mean (they sum to zero in both files on hand, which is the
-  // check below). UNITS ARE NOT CONFIRMED; the order is assumed
-  // to be the tracker's screen order, Target A B C (AN-MV2-A109 fig. 7).
+  // check below). Order is blades 1-4 = Target, A, B, C
+  // (confirmed by the operator). UNITS ARE NOT CONFIRMED.
   T.decodeTrk = function (bytes, c32) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     const str = (o, n) => { let s = ''; for (let i = 0; i < n && b[o + i]; i++) s += String.fromCharCode(b[o + i]); return s; };
