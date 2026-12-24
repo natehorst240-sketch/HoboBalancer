@@ -75,6 +75,12 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 // Autorotation: overspeed lengthens all links, 1.5 marks per 1%.
 ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T.autoAdjust(cfg, 100, 102) === 0, 'autorotation correction');
 { const mv = T.zeroMove(cfg); mv.pl = [3, 3, 3, 3]; ok(near(T.rpmShift(cfg, mv), -2, 1e-9), 'lengthening slows the rotor'); }
+// Real profile (bars measured off MicroVib photos, 07/26/2024, inches): in track in hover, blade 3
+// climbs and 4 dives with speed. That is tab work; pitch links would spoil the hover.
+{ const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { track: [0.19, -0.19, -0.17, 0.17] }, '80KT': { track: [0.01, -0.12, 0.66, -0.55] }, '140KT': { track: [0.05, -0.35, 1.12, -0.82] } } }]), z = T.zeroMove(cfg);
+  const L = T.ladder(cfg, fit, z, use, 4), full = T.optimize(cfg, fit, z, use), k = T.pickFewest(cfg, fit, L, full), m = k < 0 ? full.move : L[k].move, p = T.predict(cfg, fit, m);
+  console.log('photo profile move', JSON.stringify(m), p.map(x => x.regime + ' ' + x.spread.toFixed(2)).join(', '));
+  ok(m.tab[2] < 0 && m.tab[3] > 0 && m.pl.every(x => !x), 'speed-dependent split is corrected with tabs'); ok(p[0].spread < cfg.limits.track, 'hover track is left good'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

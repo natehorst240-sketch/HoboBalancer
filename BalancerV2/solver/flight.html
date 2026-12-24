@@ -121,12 +121,13 @@
   // Track is stored in inches everywhere; these convert for the screen only.
   const tu = () => (S.tu === 'in' ? 'in' : 'mm'), tk = () => (S.tu === 'in' ? 1 : 25.4), ft = x => f(x * tk(), S.tu === 'in' ? 2 : 1), tv = x => +(x * tk()).toFixed(3);
   const KN = { lat: 'lateral', vert: 'vertical', track: 'track' }, SER = ['--s1', '--s2', '--s3', '--s4'];
-  const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = cfg.amm = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
+  const newAc = () => { const cfg = T.defaultConfig(); cfg.gnd20 = cfg.amm = cfg.tabTrk = true; return { cfg, start: T.zeroMove(cfg), flights: [], draft: { move: T.zeroMove(cfg), data: {}, baseline: true } }; };
   let canStore = true, S = load(), fit, now, plan, alt = 'auto', edit = -1, opts = {};
   function valid(o) { return o && o.v === 1 && o.ac && o.ac[o.cur] && Object.values(o.ac).every(a => { try { check(a.cfg); return Array.isArray(a.flights) && a.start && a.draft && a.flights.every(x => x && x.data && x.move); } catch (e) { return false; } }); }
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY)); if (valid(o)) return upgrade(o); } catch (e) { /* first use or storage blocked */ } return { v: 1, cur: 'My aircraft', ac: { 'My aircraft': newAc() } }; }
   // Setups saved before the blade note and barrel direction existed get them if they are the A109.
   function upgrade(o) { const d = T.defaultConfig(); Object.values(o.ac).forEach(a => { if (a.cfg.name !== d.name) return;
+    if (!a.cfg.tabTrk) { a.cfg.tabTrk = true; if (a.cfg.noise.track === 0.05) a.cfg.noise.track = d.noise.track; a.cfg.regimes.forEach(r => { const q = d.regimes.find(x => x.name === r.name), o = r.seed.track.tab; if (q && o.src === 'guess' && o.gain === 0) r.seed.track.tab = q.seed.track.tab; }); }
     if (!a.cfg.amm) { a.cfg.amm = true; const c = a.cfg.ctrl; c.pl.perRpm = c.pl.perRpm || 1.5; if (c.wt.max === 400) c.wt.max = 800; c.wt.bolt = c.wt.bolt || 400;
       // Starting effects still at the old MicroVib values, or never known, take the manual's.
       a.cfg.regimes.forEach(r => { const q = d.regimes.find(x => x.name === r.name); if (q) ['lat', 'vert'].forEach(k => T.CTRLS.forEach(u => { const o = r.seed[k][u]; if (o.tach === 340 && (o.sens === 320 || o.sens === 8) || o.src === 'guess') r.seed[k][u] = q.seed[k][u]; })); }); } a.cfg.regimes.forEach(r => { const q = d.regimes.find(x => x.name === r.name); if (q && r.fwd == null) r.fwd = q.fwd; }); if (a.cfg.bladeNote == null) a.cfg.bladeNote = d.bladeNote; if (!a.cfg.ctrl.pl.turn) a.cfg.ctrl.pl.turn = d.ctrl.pl.turn;
@@ -217,6 +218,7 @@
     const neg = installed().wt.some(x => x < 0);
     $('chk').innerHTML = (neg ? '<p class="warn">⚠ Installed weight is below zero on a blade. Correct "Installed now" before using a weight move.</p>' : '') + T.opposed(c, plan).map(b => `<p class="warn">⚠ ${bn(b)}: tab and pitch link go opposite ways. See if fewer changes give an acceptable result.</p>`).join('') + T.checkMove(c, installed(), plan).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
     if (plan.pl.some(x => x)) $('chk').innerHTML += '<p class="mute">This moves a pitch link, so the autorotation RPM check is required afterwards.</p>';
+    if (plan.tab.some(x => Math.abs(x) > 1)) $('chk').innerHTML += '<p class="warn">⚠ The manual bends tabs 0.5° to 1° at a time. Treat a larger tab move as the direction and rough total: make the first step, fly it and enter the readings, so the page learns what a degree really does.</p>';
     const bolt = c.ctrl.wt.bolt; if (bolt) installed().wt.forEach((x, i) => { if (x + plan.wt[i] > bolt) $('chk').innerHTML += `<p class="mute">${bn(c.blades[i])} ends at ${f(x + plan.wt[i], 0)} g: split it between bolts, ${bolt} g maximum on each.</p>`; });
     const vib = k => k !== 'track';
     $('cV').innerHTML = dumbbell(now.filter(p => vib(p.kind)), after.filter(p => vib(p.kind)), 'level', c.limits.vib, 'IPS');
@@ -289,7 +291,7 @@
   }
   function setCfg(c) { try { check(c); if (A().flights.length && c.blades.length !== C().blades.length) throw new Error('blade count cannot change while there are flights'); } catch (e) { return say('Setup not applied: ' + e.message, true); } const a = A(), resized = c.blades.length !== C().blades.length; a.cfg = c; if (resized) { a.start = T.zeroMove(c); a.draft = { move: T.zeroMove(c), data: {}, baseline: true }; } plan = null; alt = 'auto'; save(); renderAll(); say('Setup applied.'); }
   $('cfgGo').onclick = () => { let c; try { c = JSON.parse($('cfg').value); } catch (e) { return say('Setup not applied: it is not valid JSON.', true); } setCfg(c); };
-  $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.gnd20 = d.amm = true; d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; }); setCfg(d); };
+  $('cfgDef').onclick = () => { const d = T.defaultConfig(); d.gnd20 = d.amm = d.tabTrk = true; d.blades.forEach((b, i) => { const o = C().blades[i]; if (o && o.mark) b.mark = o.mark; }); setCfg(d); };
 
   // ---- files and aircraft ----
   $('ac').onchange = () => { S.cur = $('ac').value; edit = -1; plan = null; alt = 'auto'; save(); renderAll(); };

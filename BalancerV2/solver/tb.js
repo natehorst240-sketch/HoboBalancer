@@ -27,7 +27,10 @@
     // wide spread.
     const lat = rel => ({ pl: unk(0.03), tab: unk(0.02), wt: known(500, 90, rel) });
     const vert = (fwd, hov) => ({ pl: hov ? known(9.7, 342, 0.7) : unk(0.07), tab: fwd ? known(9.9, 52, 0.7) : unk(0.02), wt: unk(0.0005) });
-    const trk = fwd => ({ pl: { gain: 0.12, sd: 0.03, src: 'doc' }, tab: { gain: 0, sd: fwd ? 0.05 : 0.02, src: 'guess' }, wt: { gain: 0, sd: 0.0002, src: 'guess' } });
+    // Tab up raises the blade (manual step 6.4). No published amount: 0.12 in per degree is inferred
+    // from the manual's charts, where a degree in level flight is worth about as much vibration as a
+    // pitch link mark (0.12 in) in hover. Hence the wide spread.
+    const trk = fwd => ({ pl: { gain: 0.12, sd: 0.03, src: 'doc' }, tab: { gain: fwd ? 0.12 : 0, sd: fwd ? 0.06 : 0.02, src: 'guess' }, wt: { gain: 0, sd: 0.0002, src: 'guess' } });
     const reg = (name, fwd, tasks) => ({ name, weight: 1, fwd, tasks, seed: { lat: lat(name === 'GND' ? 0.5 : 0.7), vert: vert(fwd, name === 'HOV'), track: trk(fwd) } });
     return {
       name: 'A109',
@@ -41,7 +44,8 @@
         reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
       ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'], perRpm: 1.5 }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 800, bolt: 400, adjacentOnly: true } },
       limits: { vib: 0.2, track: 0.5 },
-      noise: { vib: 0.03, vibDrift: 0.03, track: 0.05, trackDrift: 0.05 }
+      // track: two 80 kt readings 20 s apart with nothing changed differed by about 0.1 in per blade.
+      noise: { vib: 0.03, vibDrift: 0.03, track: 0.1, trackDrift: 0.05 }
     };
   };
 
