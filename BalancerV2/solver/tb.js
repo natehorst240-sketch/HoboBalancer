@@ -24,10 +24,12 @@
     const reg = (name, fwd, tasks) => ({ name, weight: 1, tasks, seed: { lat: lat(), vert: vert(fwd), track: trk(fwd) } });
     return {
       name: 'A109',
+      // Names are positions, not particular blades (AN-MV2-A109 fig. 5-7, and the operator).
+      bladeNote: 'Blade names are positions with the magnetic pickup over the interrupter, seen from above: TARGET 45° forward-right, A aft-right, B aft-left, C forward-left. The tracker shows them in the order Target, A, B, C.',
       blades: [{ name: 'TARGET', angle: 0 }, { name: 'BLD A', angle: 90 }, { name: 'BLD B', angle: 180 }, { name: 'BLD C', angle: 270 }],
       regimes: [reg('GND', false, { lat: 'GND LT', vert: null }), reg('HOV', false, { lat: 'HOV LT', vert: 'HOV VT' }),
         reg('80KT', true, { lat: null, vert: '80KT VT' }), reg('140KT', true, { lat: null, vert: '140KT VT' }), reg('MCP', true, { lat: null, vert: 'MCP VT' })],
-      ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4 }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 400, adjacentOnly: true } },
+      ctrl: { pl: { unit: 'grad', step: 1, maxMove: 4, turn: ['clockwise', 'counterclockwise'] }, tab: { unit: 'deg', step: 0.5, max: 8 }, wt: { unit: 'g', step: 5, max: 400, adjacentOnly: true } },
       limits: { vib: 0.2, track: 0.5 },
       noise: { vib: 0.03, vibDrift: 0.03, track: 0.05, trackDrift: 0.05 }
     };
@@ -288,7 +290,8 @@
   // ---- MicroVib files ----
   // Blade track record (96 bytes): blade count at 0x24, then C32 heights from 0x25 and lead-lag
   // from 0x41, each about the blade mean (they sum to zero in both files on hand, which is the
-  // check below). UNITS AND BLADE ORDER ARE NOT CONFIRMED against a MicroVib screen.
+  // check below). UNITS ARE NOT CONFIRMED; the order is assumed
+  // to be the tracker's screen order, Target A B C (AN-MV2-A109 fig. 7).
   T.decodeTrk = function (bytes, c32) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     const str = (o, n) => { let s = ''; for (let i = 0; i < n && b[o + i]; i++) s += String.fromCharCode(b[o + i]); return s; };

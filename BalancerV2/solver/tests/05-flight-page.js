@@ -8,6 +8,9 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.fill(cell(0, 'lat', 0), '0.4'); await p.click('#saveF'); ok(/both level and phase/.test(await txt('#msg')), 'level without phase refused');
   await p.fill(cell(0, 'lat', 1), '200'); for (let i = 0; i < 4; i++) await p.fill(cell(1, 'track', i), String([0.7, 0, 0, 0][i])); await p.click('#saveF');
   ok(/TARGET.*shorten/.test(await txt('#doList')), 'high blade shortened: ' + await txt('#doList')); ok(/add|g/.test(await txt('#doList')), 'weight proposed');
+  ok(/shorten, barrel counterclockwise/.test(await txt('#doList')), 'barrel direction shown');
+  await p.fill('#marks [data-m="0"]', 'red <b>'); await p.dispatchEvent('#marks [data-m="0"]', 'change');
+  ok(/TARGET \(red <b>\)/.test(await txt('#doList')) && /TARGET \(red/.test(await txt('#ent')), 'own blade mark shown beside the position');
   const before = await txt('#pred'); await p.fill('#plan [data-k="wt"][data-i="0"]', '200'); ok(await txt('#pred') !== before, 'typing a move changes the prediction');
   await p.fill('#plan [data-k="wt"][data-i="2"]', '200'); ok(/two adjacent/.test(await txt('#chk')), 'non-adjacent weights warned');
   await p.click('[data-a="best"]'); await p.click('#made'); ok(await p.$eval('#mvT [data-k="pl"][data-i="0"]', e => +e.value) < 0, 'move carried to next flight');
