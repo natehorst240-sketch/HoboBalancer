@@ -1,0 +1,57 @@
+const { chromium } = require('playwright'); const path = require('path'), S = path.resolve(__dirname, '..', '..');
+(async () => {
+  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1200, height: 900 } })).newPage(), errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); const answers = []; p.on('dialog', d => (answers.length && !answers.shift() ? d.dismiss() : d.accept('N123')));
+  const ok = (c, n) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; }, txt = s => p.$eval(s, e => e.textContent), cell = (r, k, i) => `#ent [data-r="${r}"][data-k="${k}"][data-i="${i}"]`;
+  await p.goto('file://' + (process.env.PAGE || S + '/solver/flight.html'));
+  await p.click('#saveF'); ok(/at least one/.test(await txt('#msg')), 'empty flight refused');
+  await p.fill(cell(0, 'lat', 0), '0.4'); await p.click('#saveF'); ok(/both level and phase/.test(await txt('#msg')), 'level without phase refused');
+  await p.fill(cell(0, 'lat', 1), '200'); for (let i = 0; i < 4; i++) await p.fill(cell(2, 'track', i), String([18, 0, 0, 0][i])); await p.click('#saveF');
+  ok(/TARGET.*shorten/.test(await txt('#doList')), 'high blade shortened: ' + await txt('#doList')); ok(/add|g/.test(await txt('#doList')), 'weight proposed');
+  ok(/shorten, barrel counterclockwise/.test(await txt('#doList')), 'barrel direction shown');
+  await p.fill('#marks [data-m="0"]', 'red <b>'); await p.dispatchEvent('#marks [data-m="0"]', 'change');
+  ok(/TARGET \(red <b>\)/.test(await txt('#doList')) && /TARGET \(red/.test(await txt('#ent')), 'own blade mark shown beside the position');
+  ok(/★/.test(await txt('#alts')) && /Best 1 change/.test(await txt('#alts')), 'fewest-changes choices shown: ' + await txt('#alts')); ok(/No forward-speed/.test(await txt('#status')), 'says a forward speed is still needed');
+  { const li = async () => (await p.$$('#doList li')).length; await p.click('[data-a="n1"]'); ok(await li() === 1 && await p.$$eval('#plan input', a => a.filter(x => +x.value).length) === 1, 'one change is one change'); await p.click('[data-a="best"]'); }
+  await p.fill('#plan [data-k="tab"][data-i="0"]', '2'); await p.fill('#plan [data-k="pl"][data-i="0"]', '-1'); ok(/opposite ways/.test(await txt('#chk')), 'opposing tab and link warned'); ok(/0\.5° to 1° at a time/.test(await txt('#chk')), 'large tab move cautioned'); await p.click('[data-a="best"]');
+  const before = await txt('#pred'); await p.fill('#plan [data-k="wt"][data-i="0"]', '200'); ok(await txt('#pred') !== before, 'typing a move changes the prediction');
+  await p.fill('#plan [data-k="wt"][data-i="2"]', '200'); ok(/two adjacent/.test(await txt('#chk')), 'non-adjacent weights warned');
+  await p.click('[data-a="best"]'); await p.click('#made'); ok(await p.$eval('#mvT [data-k="pl"][data-i="0"]', e => +e.value) < 0, 'move carried to next flight');
+  await p.reload(); ok(await p.$eval('#mvT [data-k="pl"][data-i="0"]', e => +e.value) < 0, 'draft survives reload');
+  await p.fill(cell(0, 'lat', 0), '0.1'); await p.fill(cell(0, 'lat', 1), '190'); await p.click('#saveF'); ok(/typical miss/.test(await txt('#scN')), 'scorecard filled');
+  await p.click('#acNew'); ok(await p.$eval('#ac', e => e.value) === 'N123' && /No flights/.test(await txt('#log')), 'new aircraft starts empty');
+  await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /imported/.test(document.querySelector('#msg').textContent)); ok(/8 flights imported/.test(await txt('#msg')), 'history imported');
+  ok(/under GND\. /.test(await txt('#msg')), 'ground runs placed at flat pitch');
+  await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /already/.test(document.querySelector('#msg').textContent)); ok(true, 'second import refused');
+  await p.setInputFiles('#mv', S + '/profiles/PLOT0101.TRK'); await p.waitForSelector('#tGo'); ok(/spread 14\.07/.test(await txt('#trk')), 'track file read'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(3, 'track', 2), e => +e.value) - 6.738) < 0.002, 'track placed in 80KT, mm');
+  await p.selectOption('#tu', 'in'); ok(Math.abs(await p.$eval(cell(3, 'track', 2), e => +e.value) - 0.265) < 0.001 && await p.$eval('[data-p="limits.track"]', e => +e.value) === 0.5, 'inches view converts entry and limit');
+  await p.selectOption('#tu', 'mm'); ok(await p.$eval('[data-p="limits.track"]', e => +e.value) === 12.7, 'mm view shows the 12.7 mm limit');
+  await p.setInputFiles('#mv', S + '/profiles/731H1.TRK'); await p.waitForFunction(() => /Over 50 mm/.test(document.querySelector('#trk').textContent)); ok(true, 'extreme track file flagged'); await p.click('#tNo');
+  const small = [...require('fs').readFileSync(S + '/profiles/PLOT0101.TRK')]; for (let i = 0; i < 4; i++) small[0x28 + 4 * i] -= 3; // heights / 8: 1.76 spread
+  await p.setInputFiles('#mv', { name: 'SMALL.TRK', mimeType: 'application/octet-stream', buffer: Buffer.from(small) }); await p.waitForFunction(() => /SMALL/.test(document.querySelector('#trk').textContent)); await p.click('#tGo'); ok(/unit first/.test(await txt('#msg')), 'ambiguous track unit must be chosen');
+  await p.selectOption('#tU', 'in'); await p.click('#tGo'); ok(Math.abs(await p.$eval(cell(3, 'track', 2), e => +e.value) - 6.7375 / 8 * 25.4) < 0.01, 'inches file converted');
+  await p.click('#acNew'); await p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); const n = JSON.parse(JSON.stringify(o.ac.N123)); n.cfg.regimes = n.cfg.regimes.filter(r => r.name !== 'GND 20%'); n.cfg.regimes[0].weight = 1; delete n.cfg.gnd20; n.flights = []; o.ac.OLD = n; o.cur = 'OLD'; localStorage.setItem('hobo-flight', JSON.stringify(o)); });
+  await p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')), c = o.ac.OLD.cfg; delete c.amm; delete c.tabTrk; c.regimes[3].seed.track.tab = { gain: 0, sd: 0.05, src: 'guess' }; c.ctrl.wt.max = 400; c.regimes[0].seed.lat.wt = { sens: 320, tach: 340, sd: 0.4 / 320, src: 'doc' }; localStorage.setItem('hobo-flight', JSON.stringify(o)); });
+  await p.reload(); ok(/GND 20%/.test(await txt('#ent')), 'older saved setup gains the 20% torque row');
+  ok(await p.$eval('#cfg', e => { const c = JSON.parse(e.value); return c.regimes[0].seed.lat.wt.sens === 500 && c.regimes[3].seed.track.tab.gain === 0.12 && c.ctrl.wt.max === 800; }), 'older saved setup gets the manual starting values');
+  await p.fill('#aC', '100'); await p.fill('#aM', '104'); ok(/4\.0% too fast: lengthen all four pitch links equally by about 6\.0/.test(await txt('#aR')), 'autorotation overspeed: ' + await txt('#aR')); await p.fill('#aM', '98.5'); ok(/Within the/.test(await txt('#aR')), 'autorotation in tolerance');
+  await p.selectOption('#gAt', 'GND 20%'); await p.setInputFiles('#mv', S + '/profiles/A1090021.HST'); await p.waitForFunction(() => /under GND 20%/.test(document.querySelector('#msg').textContent)); ok(/GND 20% lateral/.test(await txt('#cV')) && !/GND lateral/.test(await txt('#cV')), 'ground runs can go under 20% torque');
+  await p.click('#demo'); ok(!/No forward-speed/.test(await txt('#status')), 'forward speed present in the example');
+  ok(await p.$$eval('#pol svg circle', a => a.length) > 6 && /TARGET \/ BLD B/.test(await txt('#pairs')), 'polar chart and pair table shown');
+  await p.fill('#plan [data-k="tab"][data-i="0"]', '3'); ok(/open up TARGET and BLD B/.test(await txt('#chk')), 'widening tab move warned'); await p.click('[data-a="best"]'); ok(!/open up/.test(await txt('#chk')), 'recommendation does not widen'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
+  { const st = () => p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); return o.ac[o.cur]; }), rows = async () => (await st()).flights.length, inst = () => p.$$eval('#inst input', a => a.map(x => +x.value).join());
+    // editing survives a reload and a change of aircraft, and never turns into a new flight
+    await p.fill(cell(0, 'lat', 0), '0.77'); const n = await rows(), was = await inst();
+    await p.click('#log [data-e="1"]'); await p.fill(cell(0, 'lat', 0), '0.21'); await p.reload(); ok(/Editing flight 2/.test(await txt('#entT')), 'edit mode survives reload');
+    const me = await p.$eval('#ac', e => e.value); await p.selectOption('#ac', 'N123'); await p.selectOption('#ac', me); ok(/Editing flight 2/.test(await txt('#entT')), 'edit mode survives switching aircraft');
+    await p.click('#log [data-d="0"]'); ok(await rows() === n && /Finish or cancel/.test(await txt('#msg')), 'no deleting in the middle of an edit');
+    await p.click('#saveF'); ok(await rows() === n && await inst() === was && (await st()).flights[1].data.GND.lat[0] === 0.21, 'edited flight is updated, not added again');
+    ok(await p.$eval(cell(0, 'lat', 0), e => e.value) === '0.77', 'unsaved new-flight readings come back after an edit');
+    // deleting keeps moves that are on the aircraft
+    for (const v of ['0.18', '0.15']) { await p.fill('#mvT [data-k="wt"][data-i="0"]', '30'); await p.fill(cell(0, 'lat', 0), v); await p.fill(cell(0, 'lat', 1), '100'); await p.click('#saveF'); }
+    const tot = await inst(); await p.click('#log [data-d="2"]'); ok(await inst() === tot && (await st()).flights[2].move.wt[0] === 60, 'deleted flight hands its real move to the next one');
+    answers.push(true, false); await p.click('#log [data-d="1"]'); ok(await inst() !== tot && (await st()).flights[1].move.wt[0] === 60, 'moves never made come off the totals');
+    const t2 = await inst(); await p.click('#log [data-d="0"]'); ok(await inst() === t2 && (await st()).flights[0].baseline, 'deleting the starting point keeps installed totals'); }
+  await p.setViewportSize({ width: 390, height: 844 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways page scroll on a phone');
+  ok(!errs.length, 'no page errors ' + errs.join('; ')); await b.close();
+})();
