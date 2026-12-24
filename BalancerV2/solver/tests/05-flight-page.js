@@ -55,6 +55,13 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.click('#tlF [data-s="0"]'); await p.fill('#tlA', '30'); await p.dispatchEvent('#tlA', 'change'); ok(/25 g maximum/.test(await txt('#tlC')), 'overweight bolt warned'); await p.click('#tlO [data-o="wheel"]');
   await p.click('#tlK'); ok(/Moved since the last run/.test(await txt('#tlM')) && !(await p.isVisible('#tlK')), 'move waits for the next run'); await p.reload(); ok(await shown() === 'p-tail' && /Moved since/.test(await txt('#tlM')), 'tail tab and move survive reload');
   await p.fill('#tlL', '0.15'); await p.fill('#tlP', '170'); await p.click('#tlS'); ok(/within the 0.2 IPS limit/.test(await txt('#tlN')) && /Learned from your runs/.test(await txt('#tlQ')) && await p.$eval('#tlF [data-s="9"]', e => +e.textContent) > 0, 'second run learns, weight shown as installed');
+  { // A first move that made it worse: take it off, and choose again from what the run showed.
+    const keep = await p.evaluate(() => localStorage['hobo-flight']); await p.click('#tlU'); await p.fill('#tlL', '0.95'); await p.fill('#tlP', '150'); await p.click('#tlS');
+    const was = await p.evaluate(() => { const a = JSON.parse(localStorage['hobo-flight']), r = a.ac[a.cur].tail.runs; return r[r.length - 1].move; }), label = i => p.$eval(`#tlF [data-s="${i}"]`, e => e.getAttribute('aria-label')), k = was.findIndex(x => x);
+    ok(/did not help/.test(await txt('#tlR')) && await p.getAttribute('#tlO [data-o="redo"]', 'aria-pressed') === 'true' && /Remove/.test(await txt('#tlD')) && /Add/.test(await txt('#tlD')), 'a move that did not help comes off and new weight is chosen: ' + await txt('#tlD'));
+    await p.click('#tlO [data-o="off"]'); ok(new RegExp(`${was[k]} g on now, change -${was[k]} g`).test(await label(k)), 'the last move alone can come off');
+    await p.click('#tlK'); ok(/ 0 g on now/.test(await label(k)), 'old weight is gone after the move'); await p.click('#tlX'); await p.click('#tlO [data-o="redo"]'); ok(/Remove/.test(await txt('#tlD')), 'undo brings the choices back');
+    await p.evaluate(v => { localStorage['hobo-flight'] = v; }, keep); await p.reload(); }
   await p.click('#tlU'); ok(/Moved since/.test(await txt('#tlM')) && await p.$eval('#tlL', e => e.value) === '0.15', 'last run can be reopened'); await p.click('#tlS');
   ok(await p.evaluate(() => { const k = 'hobo-flight', o = JSON.parse(localStorage.getItem(k)); return o.ac[o.cur].tail.runs.length === 2 && o.ac[o.cur].tail.draft.move.length === 18; }), 'tail runs are in the saved data a backup copies');
   ok(/blade bolt ends 350°, 10°, 170°, 190°; hub ends 315°, 135°/.test(await txt('#tlY')) && !(await p.$('#tlO [data-o="bolt"]')), 'asks for the ends not entered');

@@ -506,16 +506,20 @@
   // learned for all three places, their ratios are taken as given.
   // Hub ends: always one weight each, about 15, 20 or 25 g (estimates, not weighed).
   const PER = { wheel: 0.68 / 25, bolt: 0.25, hub: 0.05 };
-  const TL = T.tail = { per: PER, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, seed: { sens: 1 / PER.wheel, tach: 120, rel: 0.5 } };
+  const TL = T.tail = { per: PER, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, seed: { sens: 1 / PER.wheel, tach: 120, rel: 0.5, relRun: 1 } };
   TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })), [315, 135].map(angle => ({ kind: 'hub', angle })));
   TL.mult = s => PER[s.kind] / PER.wheel;
   TL.zero = () => TL.stations.map(() => 0);
   // Hour on a clock face for someone standing at the left side looking at the rotor.
   TL.clock = angle => ((360 - angle) / 30 + 12) % 12 || 12;
   const tlW = u => TL.stations.reduce((s, q, i) => { const g = (+u[i] || 0) * TL.mult(q); return [s[0] + g * Math.cos(q.angle * D2R), s[1] - g * Math.sin(q.angle * D2R)]; }, [0, 0]);
+  // rel is how far the starting effect may be off. It is tight for the first move, which has nothing
+  // else to go on, and loose once a move has been run: at 0.5 a move that made things worse was put down
+  // to scatter, and more weight was asked for in the same place.
   TL.fit = function (runs) {
+    const rel = runs.some(r => !r.baseline && r.move.some(g => +g)) ? TL.seed.relRun : TL.seed.rel;
     const none = { sens: null, tach: 0, sd: 1e-6 }, cfg = { blades: TL.stations.map(s => ({ angle: s.angle })), noise: { vib: 0.03, vibDrift: 0.03 } };
-    const reg = { name: 'TR', seed: { lat: { pl: none, tab: none, wt: { sens: TL.seed.sens, tach: TL.seed.tach, sd: TL.seed.rel / TL.seed.sens } } } };
+    const reg = { name: 'TR', seed: { lat: { pl: none, tab: none, wt: { sens: TL.seed.sens, tach: TL.seed.tach, sd: rel / TL.seed.sens } } } };
     const zero = TL.zero(), fl = runs.map(r => ({ baseline: r.baseline, move: { pl: zero, tab: zero, wt: r.move.map((g, i) => (+g || 0) * TL.mult(TL.stations[i])) }, data: { TR: { lat: [r.level, r.phase] } } }));
     let best = null; SCALES.forEach(s => { const r = runChannel(cfg, reg, 'lat', fl, s), ll = r.ll - 0.5 * (Math.log(s) / 0.7) ** 2; if (!best || ll > best.ll + 1e-9) best = { ll, r }; });
     const f = best.r.f, ix = [0, 1, 6, 7]; return { x: ix.map(i => f.x[i]), P: ix.map(i => ix.map(j => f.P[i][j])), score: best.r.score, learned: best.r.score.some(s => s.moved) };
@@ -523,6 +527,20 @@
   const tlAt = (fit, [zr, zi]) => { const H = [[1, 0, zr, -zi], [0, 1, zi, zr]]; return { m: H.map(h => dot(h, fit.x)), v: H.map(h => quad(fit.P, h)) }; };
   TL.predict = (fit, u) => { const { m, v } = tlAt(fit, tlW(u)); return { level: Math.hypot(m[0], m[1]), phase: mod360(Math.atan2(m[1], m[0]) / D2R), sd: Math.sqrt((v[0] + v[1]) / 2) }; };
   TL.effect = fit => ({ sens: 1 / Math.hypot(fit.x[2], fit.x[3]), tach: mod360(-Math.atan2(fit.x[3], fit.x[2]) / D2R) });
+  // The same fit with move u already made: what is known about the reading and the effect after it.
+  TL.shift = function (fit, u) {
+    const [zr, zi] = tlW(u), F = [[1, 0, zr, -zi], [0, 1, zi, zr], [0, 0, 1, 0], [0, 0, 0, 1]], FP = F.map(r => [0, 1, 2, 3].map(j => r.reduce((t, v, k) => t + v * fit.P[k][j], 0)));
+    return { ...fit, x: F.map(r => dot(r, fit.x)), P: FP.map(r => F.map(q => dot(q, r))) };
+  };
+  // Take the last move back off and choose again from there, as one move. Keeps what its run taught.
+  // Null when it cannot come off: the grams now on were corrected below it, or an end would be bare.
+  TL.back = function (on, last) {
+    const u = last.map(g => (g ? -g : 0)); return u.some(g => g) && !on.some((g, i) => g + u[i] < -1e-9 || (i > 11 && g > 0 && g + u[i] < 1e-9)) ? u : null;
+  };
+  TL.redo = function (fit, on, last, use) {
+    const back = TL.back(on, last); if (!back) return null;
+    const at = on.map((g, i) => Math.round((g + back[i]) * 10) / 10), f = TL.shift(fit, back), m = TL.pick(f, TL.ladder(f, at, use)); return back.map((g, i) => g + m[i]);
+  };
   // Limits broken by what would be on the rotor. was: before the move, to tell an end stripped bare
   // from one never entered.
   TL.check = function (g, was) {
@@ -557,10 +575,14 @@
     });
     return best;
   };
-  // Fewest changes predicted at or under 75% of the limit, else the fewest with 90% of the gain.
+  // Fewest changes predicted at or under 75% of the limit, else the fewest with 90% of the gain. Over
+  // the limit, a doubtful effect alone is no reason to offer nothing: take the best move that is
+  // predicted to lower the reading by 5% or more.
   TL.pick = function (fit, lad) {
-    const l = lad.filter(Boolean), full = Math.min(...l.map(q => q.cost)); if (TL.predict(fit, l[0].move).level <= TL.limit) return l[0].move;
-    return (l.find(q => TL.predict(fit, q.move).level <= 0.75 * TL.limit) || l.find(q => l[0].cost - q.cost >= 0.9 * (l[0].cost - full))).move;
+    const l = lad.filter(Boolean), full = Math.min(...l.map(q => q.cost)), now = TL.predict(fit, l[0].move).level; if (now <= TL.limit) return l[0].move;
+    const q = (l.find(q => TL.predict(fit, q.move).level <= 0.75 * TL.limit) || l.find(q => l[0].cost - q.cost >= 0.9 * (l[0].cost - full)));
+    if (q !== l[0]) return q.move;
+    const low = l.slice(1).map(r => ({ r, p: TL.predict(fit, r.move).level })).sort((a, b) => a.p - b.p)[0]; return (low && low.p <= 0.95 * now ? low.r : l[0]).move;
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = T; else root.TB = T;
