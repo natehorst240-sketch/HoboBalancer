@@ -132,9 +132,10 @@
   <section class="card"><details><summary>Limits and where they come from</summary><ul>
     <li>Wheel: 4 bolts at most, 25 g on each with its bolt and nut, 100 g in all. Bolt heads toward the hub. Weigh the bolt, nut and washers together. (AN-MV2-A109, page 6)</li>
     <li>Stop at 0.2 IPS or less. (AN-MV2-A109, page 6)</li>
-    <li>Blade bolts: 0 or 5 to 16 g under each end, and a gram there changes about 0.25 IPS, four times what it does on the wheel. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
+    <li>Blade bolts: 0 or 5 to 16 g under each end, and a gram there changes about 0.25 IPS. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
     <li>Hub ends: always a small, medium or large weight each, about 0.25 IPS from one size to the next. This and the 15, 20 and 25 g are your estimates, not weighed.</li>
-    <li>Starting numbers of 16 g per IPS and 120° are MicroVib's. The page replaces them with what your runs show.</li></ul></details></section>
+    <li>Wheel effect: a full 25 g bolt changes 0.68 IPS at most, from you. MicroVib's own setup assumes 16 g per IPS, more than twice that effect, so the page does not use it.</li>
+    <li>The starting tach angle of 120° is MicroVib's. The page corrects the angle and the effect with what your runs show.</li></ul></details></section>
   </div>
 
   <div class="pane" id="p-auto">
@@ -368,7 +369,7 @@
     $('tlO').innerHTML = Object.keys(tOpt).map(k => { const p = TL.predict(tFit, tOpt[k]); return `<button data-o="${k}" class="${k === tAlt ? 'on' : ''}" aria-pressed="${k === tAlt}">${USE[k][0]}<br><span class="mute">${tOpt[k].some(x => x) ? f(p.level, 2) + ' IPS after' : 'no move'}</span></button>`; }).join('');
     $('tlO').querySelectorAll('button').forEach(b => { b.onclick = () => { tAlt = b.dataset.o; tPlan = tOpt[tAlt].slice(); renderTail(); }; });
     const lim = TL.limit, few = tFit && !tFit.learned;
-    $('tlN').innerHTML = !last ? '<p>Save a run above to get a recommendation. Tap any point to enter weight that is already on.</p>' : tPending() ? '<p><b>Move made. Run again and enter the new reading above.</b></p>' : (last.level <= lim ? `<p><b>✓ ${f(last.level, 2)} IPS is within the ${lim} IPS limit. No move is needed.</b></p>` : `<p><b>⚠ ${f(last.level, 2)} IPS is over the ${lim} IPS limit.</b></p>`) + (few && last.level > lim ? '<p class="mute">First move: this uses MicroVib\'s starting numbers, which may not fit this aircraft. It is kept short on purpose. Run again after it, and the page learns the real effect.</p>' : '');
+    $('tlN').innerHTML = !last ? '<p>Save a run above to get a recommendation. Tap any point to enter weight that is already on.</p>' : tPending() ? '<p><b>Move made. Run again and enter the new reading above.</b></p>' : (last.level <= lim ? `<p><b>✓ ${f(last.level, 2)} IPS is within the ${lim} IPS limit. No move is needed.</b></p>` : `<p><b>⚠ ${f(last.level, 2)} IPS is over the ${lim} IPS limit.</b></p>`) + (few && last.level > lim ? '<p class="mute">First move: this uses starting numbers, your weight effects and MicroVib\'s tach angle, which may not fit this aircraft exactly. It is kept short on purpose. Run again after it, and the page learns the real effect.</p>' : '');
     $('tlU').hidden = first; drawTail();
     $('tlH').innerHTML = first ? '<tr><td>No runs yet.</td></tr>' : '<tr><th>#</th><th>Date</th><th>IPS</th><th>Phase</th><th>Move before it</th></tr>' + t.runs.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(String(r.when).slice(0, 10))}</td><td>${f(r.level, 2)}${r.level <= lim ? ' ✓' : ''}</td><td>${f(r.phase, 0)}°</td><td>${r.baseline ? 'starting point' : r.move.map((g, k) => (g ? `${sg(g)} g ${tName(TL.stations[k])}` : '')).filter(Boolean).join('<br>') || 'none'}</td></tr>`).join('');
   }
@@ -415,7 +416,7 @@
     $('tlD').innerHTML = tMoves(tPlan, on); $('tlG').style.display = any ? '' : 'none';
     $('tlC').innerHTML = TL.check(on.map((x, i) => x + tPlan[i])).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join(''); $('tlV').style.display = show ? '' : 'none'; if (!show) return;
     const e = TL.effect(tFit);
-    $('tlQ').innerHTML = polarCard('Tail rotor', [{ ...p0, regime: 'T/R BAL' }], [{ ...p, regime: 'T/R BAL' }], TL.limit, TL.stations.filter(s => s.kind === 'wheel' && s.angle % 90 === 0).map(s => [String(s.angle || 360), -e.tach - s.angle]), 'Bold numbers on the rim: adding weight at that wheel position moves the point that way.') + `<div><p>Hollow is now, solid is predicted, and the shaded area is the likely range.</p><p class="mute">${tFit.learned ? `Learned from your runs: about ${f(e.sens, 1)} g on the wheel per IPS, tach angle ${f(e.tach, 0)}°.` : 'Nothing learned yet: 16 g per IPS and 120° from MicroVib.'}</p></div>`; tips();
+    $('tlQ').innerHTML = polarCard('Tail rotor', [{ ...p0, regime: 'T/R BAL' }], [{ ...p, regime: 'T/R BAL' }], TL.limit, TL.stations.filter(s => s.kind === 'wheel' && s.angle % 90 === 0).map(s => [String(s.angle || 360), -e.tach - s.angle]), 'Bold numbers on the rim: adding weight at that wheel position moves the point that way.') + `<div><p>Hollow is now, solid is predicted, and the shaded area is the likely range.</p><p class="mute">${tFit.learned ? `Learned from your runs: about ${f(e.sens, 1)} g on the wheel per IPS, tach angle ${f(e.tach, 0)}°.` : 'Nothing learned yet: 25 g on the wheel is taken as 0.68 IPS, tach angle 120° from MicroVib.'}</p></div>`; tips();
   }
   ['tlL', 'tlP'].forEach(id => { $(id).oninput = () => { const d = tail().draft; d[id === 'tlL' ? 'level' : 'phase'] = $(id).value.trim() === '' ? null : +$(id).value; save(); }; });
   $('tlB').onchange = () => { tail().draft.baseline = $('tlB').checked; save(); };

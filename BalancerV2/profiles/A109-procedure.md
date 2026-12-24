@@ -300,3 +300,7 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
   small (15 g), medium (20 g) or large (25 g) weight, never none, about 0.25 IPS per 5 g change. The three weights are
   estimates, not weighed. The radii above
   would give the hub ends about a third of the blade bolts per gram rather than a fifth; unresolved.
+- Operator, 2026-12-24: a wheel hole takes 25 g at most and moves 0.68 IPS at most, so 0.027 IPS per
+  gram or 37 g/IPS. The MicroVib seed of 16 g/IPS overstates the wheel more than twofold. The hub ends
+  then do 1.8 times the wheel per gram, close to the 1.7 measured from their radii; the blade bolts do
+  9 times, against 5.2 from radii.

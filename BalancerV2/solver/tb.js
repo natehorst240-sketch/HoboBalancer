@@ -498,16 +498,16 @@
   // Wheel: twelve positions, at most four bolts, 25 g each with bolt and nut, 100 g in all, 0.2 IPS
   // (AN-MV2-A109 p. 6). Angles are the wheel's: 360 at the taped blade, counting against rotation.
   // Blade bolts (operator, 2026-10-22, not in the app note): washers under the head, on the leading
-  // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each; a gram does four times what
-  // it does on the wheel. Starting effect 16 g/IPS at 120 is MicroVib's group file, so its spread is
-  // wide. One effect is learned for both places; the factor of four is taken as given.
-  // Hub ends (operator, 2026-12-24): one weight each, about 15, 20 or 25 g (estimates, not
-  // weighed), about 0.25 IPS per 5 g. That is
-  // 0.05 IPS per gram against the wheel's starting 1/16, so 0.8. Photos put them 1.7 times as far out
-  // as the wheel holes, which would mean more; the operator's figure is used.
-  const TL = T.tail = { hubX: 0.8, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
+  // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each. Effects per
+  // gram are the operator's, 2026-12-24: a full 25 g wheel bolt moves 0.68 IPS at most, a blade bolt
+  // gram 0.25 IPS, and a hub end about 0.25 IPS from one size to the next. MicroVib's 16 g/IPS would
+  // give the wheel bolt 1.56 IPS, so only its angle, 120, is used; hence the wide spread. One scale is
+  // learned for all three places, their ratios are taken as given.
+  // Hub ends: always one weight each, about 15, 20 or 25 g (estimates, not weighed).
+  const PER = { wheel: 0.68 / 25, bolt: 0.25, hub: 0.05 };
+  const TL = T.tail = { per: PER, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, seed: { sens: 1 / PER.wheel, tach: 120, rel: 0.5 } };
   TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })), [315, 135].map(angle => ({ kind: 'hub', angle })));
-  TL.mult = s => ({ bolt: TL.boltX, hub: TL.hubX }[s.kind] || 1);
+  TL.mult = s => PER[s.kind] / PER.wheel;
   TL.zero = () => TL.stations.map(() => 0);
   // Hour on a clock face for someone standing at the left side looking at the rotor.
   TL.clock = angle => ((360 - angle) / 30 + 12) % 12 || 12;
