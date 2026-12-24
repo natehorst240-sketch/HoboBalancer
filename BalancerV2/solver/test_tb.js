@@ -133,14 +133,15 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
     ok(all.every((q, n) => !only[n] || q.cost <= only[n].cost + 1e-12), 'every option together is never worse'); ok(TL.check(at(16, 18)).length === 1 && !TL.check(at(16, 25)).length, 'odd hub weight reported'); console.log('tail ladder with hub ends: ' + ms + ' ms'); }
   // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
   let done = 0, runs = 0, shorter = 0; const N = 40;
-  for (let k = 0; k < N; k++) { const sens = SW * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero(), log = [], mv = TL.zero();
+  for (let k = 0; k < N; k++) { const sens = SW * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero().map((_, i) => (i > 11 && i < 16 ? 5 + (k * 7 + i * 3) % 12 : 0)), log = [], mv = TL.zero();
     for (let r = 0; r < 8; r++) { const x = v[0] + 0.02 * gs(), y = v[1] + 0.02 * gs(); log.push({ baseline: !r, level: Math.hypot(x, y), phase: Math.atan2(y, x) * 180 / Math.PI, move: mv });
       if (Math.hypot(...v) <= 0.2) { done++; runs += r; break; }
-      const fit = TL.fit(log), lad = TL.ladder(fit, on, { wheel: true, bolt: true }); mv = TL.pick(fit, lad); on = on.map((g, i) => g + mv[i]); ok(!TL.check(on).length, 'tail move inside limits ' + TL.check(on));
+      const fit = TL.fit(log), lad = TL.ladder(fit, on, { wheel: true, bolt: true }); mv = TL.pick(fit, lad); on = on.map((g, i) => g + mv[i]); ok(!TL.check(on).length && on.slice(12, 16).every(x => x >= 5 && x <= 16), 'tail move inside limits, 5 to 16 g on every bolt end ' + TL.check(on));
       mv.forEach((g, i) => { const q = TL.stations[i], t = -q.angle * Math.PI / 180, e = g * TL.mult(q), c = Math.cos(t) * e, d = Math.sin(t) * e; v = [v[0] + a[0] * c - a[1] * d, v[1] + a[0] * d + a[1] * c]; }); } }
   console.log('tail rotor: ' + done + '/' + N + ' simulated jobs in limits, ' + (runs / done).toFixed(1) + ' moves on average'); ok(done >= 0.95 * N, 'tail jobs finish');
   const full = TL.zero(); [0, 3, 6, 9].forEach(i => { full[i] = 10; }); ok(TL.ladder(f, full, { wheel: true, bolt: false }).filter(Boolean).every(q => !TL.check(full.map((g, i) => g + q.move[i])).length), 'never a fifth wheel bolt');
-  ok(TL.ladder(f, z, { wheel: false, bolt: true }).filter(Boolean).every(q => q.move.slice(0, 12).every(x => !x)) && TL.check(at(12, 4)).length === 1 && TL.check(at(0, 26)).length === 1, 'bolts only stays off the wheel, limits reported'); }
+  ok(TL.ladder(f, z, { bolt: true }).filter(Boolean).length === 1, 'no move on bolt ends that were not entered');
+  ok(TL.ladder(f, z.map((_, i) => (i > 11 && i < 16 ? 5 : 0)), { wheel: false, bolt: true }).filter(Boolean).every(q => q.move.slice(0, 12).every(x => !x)) && TL.check(at(12, 4)).length === 1 && TL.check(at(0, 26)).length === 1, 'bolts only stays off the wheel, limits reported'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

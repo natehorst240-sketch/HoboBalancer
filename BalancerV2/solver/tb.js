@@ -498,7 +498,8 @@
   // Wheel: twelve positions, at most four bolts, 25 g each with bolt and nut, 100 g in all, 0.2 IPS
   // (AN-MV2-A109 p. 6). Angles are the wheel's: 360 at the taped blade, counting against rotation.
   // Blade bolts (operator, 2026-10-22, not in the app note): washers under the head, on the leading
-  // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each. Effects per
+  // edge, and under the nut, on the trailing edge; always 5 to 16 g each, so zero
+  // means not entered and that end gets no move. Effects per
   // gram are the operator's, 2026-12-24: a full 25 g wheel bolt moves 0.68 IPS at most, a blade bolt
   // gram 0.25 IPS, and a hub end about 0.25 IPS from one size to the next. MicroVib's 16 g/IPS would
   // give the wheel bolt 1.56 IPS, so only its angle, 120, is used; hence the wide spread. One scale is
@@ -527,7 +528,7 @@
     const w = [], wheel = g.slice(0, 12), n = wheel.filter(x => x > 0).length, sum = wheel.reduce((a, b) => a + b, 0);
     if (n > TL.maxBolts) w.push(`${n} bolts on the wheel, ${TL.maxBolts} maximum`); if (sum > TL.maxWheel) w.push(`${+sum.toFixed(1)} g on the wheel, ${TL.maxWheel} g maximum`);
     g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `${s.kind === 'hub' ? 'Hub end' : 'Blade bolt'} ${s.angle}°`;
-      if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be 0 or ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
+      if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
     return w;
   };
   // Best move for each number of changes (0 to 4), at most two blade-bolt stacks and two wheel
@@ -540,7 +541,7 @@
     // The weight vector that minimizes the expected square: -(conj(a) v + cov) / (|a|^2 + var a).
     const den = ar * ar + ai * ai + P[2][2] + P[3][3], want = [-(ar * vr + ai * vi + P[0][2] + P[1][3]) / den, -(ar * vi - ai * vr + P[1][2] - P[0][3]) / den];
     const best = [{ move: TL.zero(), cost: cost(TL.zero()) }], keep = u => { const n = u.filter(x => x).length; if (n > 4) return; const J = cost(u); if ((!best[n] || J < best[n].cost - 1e-12) && ok(u)) best[n] = { move: u, cost: J }; };
-    const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
+    const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; if (g) for (let t = TL.minStack; t <= TL.maxStack; t++) if (t !== g) o.push(t - g); return o; });
     if (use.bolt) for (let i = 0; i < 4; i++) amounts[i].forEach(d => { stacks.push([[12 + i, d]]); for (let j = i + 1; j < 4; j++) amounts[j].forEach(e => stacks.push([[12 + i, d], [12 + j, e]])); });
     if (use.hub && (on[16] || on[17])) {
       const h = [16, 17].map(i => [0].concat(on[i] ? TL.hubSizes.filter(z => z !== on[i]).map(z => z - on[i]) : [])), one = stacks.filter(q => q.length < 2);

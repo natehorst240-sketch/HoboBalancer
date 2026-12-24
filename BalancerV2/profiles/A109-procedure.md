@@ -304,3 +304,4 @@ AVGTYPE, AVGS, BW, FS, PK). Analyzer: MV2 serial 2004, firmware 1.34.101.75.
   gram or 37 g/IPS. The MicroVib seed of 16 g/IPS overstates the wheel more than twofold. The hub ends
   then do 1.8 times the wheel per gram, close to the 1.7 measured from their radii; the blade bolts do
   9 times, against 5.2 from radii.
+- Operator, 2026-12-24: every blade bolt end always carries at least 5 g (5 to 16 g), never none.
