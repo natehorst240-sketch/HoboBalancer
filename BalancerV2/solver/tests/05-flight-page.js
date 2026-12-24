@@ -78,7 +78,13 @@ const { chromium } = require('playwright'); const path = require('path'), S = pa
   await p.fill('#aP', '3000'); await p.fill('#aW', '6600'); ok(/above its 110% maximum.*goes up to about \d{4} lb/.test(await txt('#aN')), 'off the top of the chart: ' + await txt('#aN'));
   await p.click('#demo'); ok(!/No forward-speed/.test(await txt('#status')), 'forward speed present in the example');
   ok(await p.$$eval('#cV svg', a => a.length) === 3 && await p.$$eval('#cS svg', a => a.length) === 5 && await p.$$eval('#cS > div:first-child svg g', a => a.length) === 4 && /TARGET \/ BLD B/.test(await txt('#pairs')), 'three polar charts, pair table, and a four-blade tracker per condition');
-  await p.fill('#plan [data-k="tab"][data-i="0"]', '3'); ok(/open up TARGET and BLD B/.test(await txt('#chk')), 'widening tab move warned'); await p.click('[data-a="best"]'); ok(!/open up/.test(await txt('#chk')), 'recommendation does not widen'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
+  ok(await p.locator('#ent small').count() > 0, 'previous readings visible in the entry sheet');
+  await p.click('#rotor [data-blade="2"] text');
+  ok(await p.evaluate(() => document.activeElement.matches('#plan [data-i="2"]')), 'rotor selects matching blade column');
+  await p.click('#trace [data-series="1"]');
+  ok(await p.locator('#trace g').first().evaluate(g => +g.style.opacity < 1), 'isolating one track dims the others');
+  const beforeProfile = await txt('#profile');
+  await p.fill('#plan [data-k="tab"][data-i="0"]', '3'); ok(beforeProfile !== await txt('#profile'), 'profile follows what-if edits'); ok(/open up TARGET and BLD B/.test(await txt('#chk')), 'widening tab move warned'); await p.click('[data-a="best"]'); ok(!/open up/.test(await txt('#chk')), 'recommendation does not widen'); const d = process.env.SHOTS; if (d) { await p.screenshot({ path: d + '/wide.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: d + '/phone.png', fullPage: true }); }
   { const st = () => p.evaluate(() => { const o = JSON.parse(localStorage.getItem('hobo-flight')); return o.ac[o.cur]; }), rows = async () => (await st()).flights.length, inst = () => p.$$eval('#inst input', a => a.map(x => +x.value).join());
     // editing survives a reload and a change of aircraft, and never turns into a new flight
     await p.fill(cell(0, 'lat', 0), '0.77'); const n = await rows(), was = await inst();
