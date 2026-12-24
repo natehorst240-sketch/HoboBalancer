@@ -76,6 +76,12 @@ const add = (a, b) => T.CTRLS.reduce((o, c) => { o[c] = a[c].map((x, i) => x + b
 { const go = (reg, kind, c, i, lv, ph) => { const fit = T.fit(cfg, [{ baseline: true, data: { [reg]: { [kind]: [lv, ph] } } }]), mv = T.zeroMove(cfg); mv[c][i] = { wt: 250, pl: 5, tab: 5 }[c]; return T.predict(cfg, fit, mv).find(p => p.kind === kind).level; };
   ok(near(go('GND', 'lat', 'wt', 0, 0.5, 90), 0, 0.01), 'ground chart: 250 g on TARGET cancels 0.5 IPS at 3 o\'clock'); ok(near(go('GND', 'lat', 'wt', 1, 0.5, 0), 0, 0.01), 'ground chart: A blade cancels 12 o\'clock');
   ok(near(go('HOV', 'vert', 'pl', 0, 0.5, 198), 0, 0.03), 'hover chart: TARGET up cancels the bottom of the chart'); ok(near(go('80KT', 'vert', 'tab', 1, 0.5, 38), 0, 0.03), 'level chart: A tab up cancels the right of the chart'); }
+// Fig. 3 read by eye where its lines cross printed grid lines, and the edges of the chart.
+{ const k = (t, p, w) => T.autoTarget(t, p, w).nr;
+  ok(near(k(50, 0, 2000), 99.6, 0.3), 'hot end of the sea level line meets 2000 kg just under 100%');
+  ok(!T.autoTarget(50, 0, 2000).why && T.autoTarget(41, 5000, 2600).why && T.autoTarget(-41, 0, 2600).why && T.autoTarget(15, 10001, 2600).why && T.autoTarget(15, 0, 1999).why && T.autoTarget(15, 0, 3201).why && T.autoTarget(-39, 0, 3100).why && T.autoTarget(30, 9000, 3000).why && T.autoTarget(NaN, 0, 2600).why, 'nothing is read off the chart');
+  { const m = T.autoTarget(0, 3000, 3000).maxKg; ok(near(k(0, 3000, m), 110, 0.06) && T.autoTarget(20, 10000, 3000).maxKg === null, 'heaviest weight on the chart: ' + m); }
+  ok(k(20, 2000, 2200) > k(10, 2000, 2200) && k(20, 3000, 2200) > k(20, 2000, 2200) && k(20, 2000, 2300) > k(20, 2000, 2200), 'hotter, higher and heavier all turn faster'); }
 // Autorotation: overspeed lengthens all links, 1.5 marks per 1%.
 ok(T.autoAdjust(cfg, 100, 104) === 6 && T.autoAdjust(cfg, 100, 97) === -4.5 && T.autoAdjust(cfg, 100, 102) === 0, 'autorotation correction');
 { const mv = T.zeroMove(cfg); mv.pl = [3, 3, 3, 3]; ok(near(T.rpmShift(cfg, mv), -2, 1e-9), 'lengthening slows the rotor'); }

@@ -378,6 +378,25 @@
     if (x.baseline || k === 0) { add(a.start, next.move); next.move = T.zeroMove(cfg); next.baseline = true; } else if (made) add(next.move, x.move);
   };
 
+  // Target NR in percent from "Rotor RPM in Autorotation", Fig. 3 of 0B-A-18-10-01-00A-373A-A issue
+  // 013 (75 KIAS, collective full down). Traced from the figure: temperature and pressure altitude
+  // give a point on the shared axis (x, in image pixels), then x and weight give NR. The fits stay
+  // within 0.04% and 0.06% NR of the traced lines. Nothing is extrapolated: off the chart, no target.
+  T.autoTarget = function (oat, pa, kg) {
+    if (!(pa >= 0 && pa <= 10000)) return { why: 'Pressure altitude must be 0 to 10,000 ft on this chart.' };
+    const hot = 50 - pa / 500;
+    if (!(oat >= -40 && oat <= hot)) return { why: `At ${pa} ft the chart covers -40 to ${Math.floor(hot)} °C.` };
+    if (!(kg >= 2000 && kg <= 3200)) return { why: 'Gross weight must be 2000 to 3200 kg (4410 to 7054 lb) on this chart.' };
+    const u = (oat - 5) / 45, v = (pa - 5000) / 5000;
+    const x = 598.76 - 293.252 * v + 1.237 * v * v + 0.058 * v ** 3 - 253.559 * u + 11.162 * u * v - 0.037 * u * v * v + 25.61 * u * u - 1.236 * u * u * v - 3.358 * u ** 3;
+    if (x > 1168) return { why: 'These conditions are off the edge of the chart.' };
+    const w = kg - 2000, nr = 115.78753 - 0.024686985 * x + 0.014837832 * w + 4.831145e-8 * w * x;
+    // maxKg: the weight where this temperature and altitude meet the 110% line, if the chart has one.
+    if (nr > 110.05) { const top = 2000 + (110 - 115.78753 + 0.024686985 * x) / (0.014837832 + 4.831145e-8 * x); return { why: 'The chart reads above its 110% maximum here.', maxKg: top >= 2000 ? top : null }; }
+    if (nr < 94.95) return { why: 'The chart reads below its 95% minimum here. Pick a higher weight, altitude or temperature.' };
+    return { nr: Math.round(nr * 10) / 10 };
+  };
+
   // Rule breaks in a move, whoever proposed it.
   T.checkMove = function (cfg, installed, move) {
     const w = [], n = cfg.blades.length, fin = T.CTRLS.reduce((o, c) => { o[c] = cfg.blades.map((_, i) => ((installed[c] && +installed[c][i]) || 0) + (+move[c][i] || 0)); return o; }, {});
