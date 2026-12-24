@@ -141,6 +141,18 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
       mv.forEach((g, i) => { const q = TL.stations[i], t = -q.angle * Math.PI / 180, e = g * TL.mult(q), c = Math.cos(t) * e, d = Math.sin(t) * e; v = [v[0] + a[0] * c - a[1] * d, v[1] + a[0] * d + a[1] * c]; }); } }
   console.log('tail rotor: ' + done + '/' + N + ' simulated jobs in limits, ' + (runs / done).toFixed(1) + ' moves on average'); ok(done >= 0.95 * N, 'tail jobs finish');
   const full = TL.zero(); [0, 3, 6, 9].forEach(i => { full[i] = 10; }); ok(TL.ladder(f, full, { wheel: true, bolt: false }).filter(Boolean).every(q => !TL.check(full.map((g, i) => g + q.move[i])).length), 'never a fifth wheel bolt');
+  { // A first move that made it worse is believed, whichever way the reading went.
+    const on = z, use = { wheel: true, bolt: true, hub: true }; let same = 0, n = 0;
+    for (const lv of [0.4, 0.6, 1]) for (const ph of [30, 150, 280]) for (const k of [0.6, 1, 1.5]) for (const off of [150, 180, 210]) { const run = { baseline: true, level: lv, phase: ph, move: z }, m = TL.pick(TL.fit([run]), TL.ladder(TL.fit([run]), on, use)), q = M2.predict({ level: lv, phase: ph, sens: SW / k, tach: (120 + off) % 360 }, ...(i => [m[i], TL.stations[i].angle])(m.findIndex(x => x)));
+      if (m.filter(x => x).length !== 1 || q.level <= lv) continue; n++; const g = TL.fit([run, { level: q.level, phase: q.phase, move: m }]), u = TL.pick(g, TL.ladder(g, m, use)), i = m.findIndex(x => x); if (u[i] > 0) same++; }
+    ok(n > 60 && same === 0, 'never more weight in the hole that made it worse: ' + same + ' of ' + n); }
+  { // Taking the last move off: the same as reversing it, hub ends included, and what its run taught is kept.
+    const on = z.map((_, i) => (i > 15 ? 20 : i > 11 ? 8 : 0)), mv = TL.zero(); mv[8] = 14; mv[16] = 5; const now = on.map((g, i) => g + mv[i]), use = { wheel: true, bolt: true, hub: true };
+    const g = TL.fit([{ baseline: true, level: 0.6, phase: 165, move: z }, { level: 0.9, phase: 140, move: mv }]), back = TL.back(now, mv), sh = TL.shift(g, back), v = at(3, 10), sum = back.map((x, i) => x + v[i]), p = TL.predict(sh, v), q = TL.predict(g, sum);
+    ok(near(p.level, q.level, 1e-9) && near(p.phase, q.phase, 1e-6) && near(p.sd, q.sd, 1e-9), 'choosing from after the removal predicts the same as one move');
+    ok(near(TL.predict(g, back).level, 0.6, 0.05), 'removal predicts the reading from before the move'); ok(now.every((x, i) => near(x + back[i], on[i], 1e-9)), 'removal restores the hub size and the wheel');
+    const u = TL.redo(g, now, mv, use), r = TL.fit([{ baseline: true, level: 0.6, phase: 165, move: z }]), first = TL.pick(r, TL.ladder(r, on, use)); ok(TL.predict(g, u).level < 0.3 && !TL.check(now.map((x, i) => x + u[i]), now).length && u.some((x, i) => Math.abs(now[i] + x - on[i] - first[i]) > 1), 'a new weight, not the first one again');
+    ok(TL.back(z, mv) === null && TL.back(on.map((x, i) => (i === 16 ? 5 : x)).map((x, i) => (i === 8 ? 14 : x)), mv) === null && TL.back(on, z) === null, 'no removal when the grams are gone or an end would be bare'); }
   ok(TL.ladder(f, z, { bolt: true }).filter(Boolean).length === 1, 'no move on bolt ends that were not entered');
   ok(TL.ladder(f, z.map((_, i) => (i > 11 && i < 16 ? 5 : 0)), { wheel: false, bolt: true }).filter(Boolean).every(q => q.move.slice(0, 12).every(x => !x)) && TL.check(at(12, 4)).length === 1 && TL.check(at(0, 26)).length === 1, 'bolts only stays off the wheel, limits reported'); }
 // Already in limits and quiet: no work.

@@ -163,12 +163,13 @@
     <p class="mute">Wheel weights go in the 12 small holes at the rim, not the large holes nearer the center. The 360 hole is the one in line with the TARGET blade.</p>
     <p class="mute">Hub weights go on the two short ends of the hub. They come in small, medium and large. 15, 20 and 25 g are estimates, so weigh yours. Each end always has one of the three. Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
     <div id="tlE" class="row"></div>
+    <p class="mute">"On now" only corrects what the page has listed. If you took weight off or added it since the last run, enter that as a change and tap "I made this move".</p>
     <ul class="do" id="tlD"></ul>
     <div id="tlC"></div>
     <div class="row" id="tlG"><button class="go" id="tlK">I made this move</button><button id="tlZ">Set all to zero</button></div></aside></div>
   </section>
   <section class="card" id="tlV"><h2>Vibration, now and predicted</h2><div class="grid" id="tlQ"></div></section>
-  <section class="card"><h2>Tail rotor runs</h2><div class="scroll"><table id="tlH"></table></div><div class="row"><button id="tlU">Reopen last run</button></div></section>
+  <section class="card"><h2>Tail rotor runs</h2><div class="scroll"><table id="tlH"></table></div><div class="row"><button id="tlU">Reopen last run</button></div><p class="mute">Reopen is for fixing a reading you typed wrong. To take weight back off, use "Last move off" above, so the page keeps what that run taught it.</p></section>
   <section class="card"><details><summary>Limits and where they come from</summary><ul>
     <li>Wheel: 4 bolts at most, 25 g on each with its bolt and nut, 100 g in all. Bolt heads toward the hub. Weigh the bolt, nut and washers together. (AN-MV2-A109, page 6)</li>
     <li>Stop at 0.2 IPS or less. (AN-MV2-A109, page 6)</li>
@@ -528,12 +529,17 @@
     $('tlM').innerHTML = tPending() ? `<p><b>Moved since the last run</b></p><ul class="do" style="font-size:15px">${tMoves(d.move, on.map((x, i) => x - d.move[i]))}</ul><div class="row"><button id="tlX">Undo this move</button></div>` : first ? '' : '<p class="mute">No move entered since the last run. If you moved weight, enter it in the picture below and tap "I made this move" first.</p>';
     if ($('tlX')) $('tlX').onclick = () => { d.move = TL.zero(); tPlan = null; tAlt = 'auto'; save(); renderTail(); };
     tFit = t.runs.length ? TL.fit(t.runs) : null; tOpt = {};
-    if (tFit && !tPending()) { Object.keys(USE).forEach(k => { tOpt[k] = TL.pick(tFit, TL.ladder(tFit, on, USE[k][1])); }); if (tAlt === 'auto') { tAlt = 'rec'; tPlan = null; } }
+    // Weight from the last move can come back off: alone, or with a new weight chosen from what that run showed.
+    const prev = t.runs[t.runs.length - 2], moved = last && prev && !last.baseline && last.level > TL.limit && !tPending() && TL.back(on, last.move), worse = !!moved && last.level >= prev.level;
+    if (moved) { const u = TL.redo(tFit, on, last.move, USE.rec[1]); USE.redo = ['Last move off, new weight on']; USE.off = ['Only take last move off']; if (worse) USE.rec[0] = 'Leave it on, add to it'; if (u && u.some(x => x) && u.some((x, i) => x !== moved[i])) tOpt.redo = u; tOpt.off = moved; }
+    if (tFit && !tPending()) { Object.keys(USE).filter(k => USE[k][1]).forEach(k => { tOpt[k] = TL.pick(tFit, TL.ladder(tFit, on, USE[k][1])); }); if (tAlt === 'auto') { tAlt = worse && tOpt.redo ? 'redo' : 'rec'; tPlan = null; } }
     if (!tPlan || tPending()) tPlan = (tOpt[tAlt] || TL.zero()).slice();
     put('tlO', Object.keys(tOpt).map(k => { const p = TL.predict(tFit, tOpt[k]); return `<button data-o="${k}" class="${k === tAlt ? 'on' : ''}" aria-pressed="${k === tAlt}">${USE[k][0]}<br><span class="mute">${tOpt[k].some(x => x) ? f(p.level, 2) + ' IPS after' : 'no move'}</span></button>`; }).join(''));
     $('tlO').querySelectorAll('button').forEach(b => { b.onclick = () => { tAlt = b.dataset.o; tPlan = tOpt[tAlt].slice(); renderTail(); }; });
     const lim = TL.limit, few = tFit && !tFit.learned;
     $('tlN').innerHTML = !last ? '<p>Save a run above to get a recommendation. Tap any point to enter weight that is already on.</p>' : tPending() ? '<p><b>Move made. Run again and enter the new reading above.</b></p>' : (last.level <= lim ? `<p><b>✓ ${f(last.level, 2)} IPS is within the ${lim} IPS limit. No move is needed.</b></p>` : `<p><b>⚠ ${f(last.level, 2)} IPS is over the ${lim} IPS limit.</b></p>`) + (few && last.level > lim ? '<p class="mute">First move: this uses starting numbers, your weight effects and MicroVib\'s tach angle, which may not fit this aircraft exactly. It is kept short on purpose. Run again after it, and the page learns the real effect.</p>' : '');
+    if (worse) $('tlN').innerHTML += `<p id="tlR"><b>The last move did not help: ${f(prev.level, 2)} IPS before it, ${f(last.level, 2)} after.</b> ${tOpt.redo ? 'This plan takes it back off and puts new weight where that run says it will work.' : 'You can take it back off below.'}</p>`;
+    if (last && last.level > lim && !tPending() && !tOpt.rec.some(x => x) && !tOpt.redo) $('tlN').innerHTML += '<p class="warn" id="tlE0">No weight change is predicted to bring this down. Your runs show weight having little effect, or there is no room left for more. Check that the reading repeats and that the weights shown match the rotor.</p>';
     const miss = k => TL.stations.filter((s, i) => s.kind === k && !on[i]).map(s => s.angle + '°').join(', '), mb = miss('bolt'), mh = miss('hub');
     if (mb || mh) $('tlN').innerHTML += `<p class="warn" id="tlY">Not entered yet: ${[mb && 'blade bolt ends ' + mb, mh && 'hub ends ' + mh].filter(Boolean).join('; ')}. These always carry weight. Tap each one in the picture and enter what is on it, and the page can recommend changes there.</p>`;
     $('tlU').hidden = first; drawTail();
