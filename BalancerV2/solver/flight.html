@@ -26,7 +26,7 @@
   .key { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; } .key i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
   .pane { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); } [hidden] { display:none !important; } #tabs { display:flex; flex:1 1 100%; gap:4px; overflow-x:auto; margin-bottom:-12px; } #tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; padding:10px 5px; font-size:14px; color:var(--mute); white-space:nowrap; } #tabs button[aria-selected=true] { color:var(--ink); font-weight:600; border-color:var(--acc); }
   .grid { display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); margin-top:10px; } .grid svg { max-width:440px; } .vals td,.vals th { padding:3px 10px 3px 0; border:0; } .vals i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; } .key i.bar { border-radius:2px; width:18px; height:8px; vertical-align:0; }
-  .big b { display:block; font-size:40px; line-height:1.15; } .res { font-size:22px; font-weight:700; } .pass { color:var(--acc); } .fail { color:var(--warn); } #autoC input, #tlL, #tlP { width:130px; } #tlF g[role=button]:focus-visible { outline:2px solid var(--s1); }
+  .big b { display:block; font-size:40px; line-height:1.15; } .res { font-size:22px; font-weight:700; } .pass { color:var(--acc); } .fail { color:var(--warn); } #autoC input, #tlL, #tlP { width:130px; } #tlF g[role=button] > :not(:first-child) { pointer-events:none; } #tlF g[role=button]:focus-visible { outline:2px solid var(--s1); }
   #tip { position:fixed; pointer-events:none; background:var(--ink); color:var(--card); padding:5px 8px; border-radius:6px; font-size:13px; display:none; z-index:9; } summary { cursor:pointer; font-weight:600; }
 </style>
 </head>
@@ -121,7 +121,7 @@
     <div id="tlF"></div>
     <div class="key"><span><i style="background:var(--acc)"></i>Add</span><span><i style="background:var(--warn)"></i>Remove</span><span><i style="background:#fff;border:1px solid var(--mute)"></i>On now, grams</span><span><i style="background:transparent;border:2px solid #e8501f;border-radius:50%"></i>Weight point</span></div>
     <p class="mute">Wheel weights go in the 12 small holes at the rim, not the large holes nearer the center. The 360 hole is the one in line with the TARGET blade.</p>
-    <p class="mute">Hub weights go on the two short ends of the hub. They come in small (15 g), medium (20 g) and large (25 g). Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
+    <p class="mute">Hub weights go on the two short ends of the hub. They come in small, medium and large. 15, 20 and 25 g are estimates, so weigh yours. Each end always has one of the three. Enter the size on each end now, and the page will include swapping them in its recommendations.</p>
     <div id="tlE" class="row"></div>
     <ul class="do" id="tlD"></ul>
     <div id="tlC"></div>
@@ -132,9 +132,10 @@
   <section class="card"><details><summary>Limits and where they come from</summary><ul>
     <li>Wheel: 4 bolts at most, 25 g on each with its bolt and nut, 100 g in all. Bolt heads toward the hub. Weigh the bolt, nut and washers together. (AN-MV2-A109, page 6)</li>
     <li>Stop at 0.2 IPS or less. (AN-MV2-A109, page 6)</li>
-    <li>Blade bolts: 0 or 5 to 16 g under each end, and a gram there changes about 0.25 IPS, four times what it does on the wheel. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
-    <li>Hub ends: one 15, 20 or 25 g weight each, about 0.25 IPS for every 5 g. This also came from you.</li>
-    <li>Starting numbers of 16 g per IPS and 120° are MicroVib's. The page replaces them with what your runs show.</li></ul></details></section>
+    <li>Blade bolts: always 5 to 16 g under each end, and a gram there changes about 0.25 IPS. This, and the angles 350, 10, 170 and 190, came from you, not from a manual. Check it against the maintenance manual.</li>
+    <li>Hub ends: always a small, medium or large weight each, about 0.25 IPS from one size to the next. This and the 15, 20 and 25 g are your estimates, not weighed.</li>
+    <li>Wheel effect: a full 25 g bolt changes 0.68 IPS at most, from you. MicroVib's own setup assumes 16 g per IPS, more than twice that effect, so the page does not use it.</li>
+    <li>The starting tach angle of 120° is MicroVib's. The page corrects the angle and the effect with what your runs show.</li></ul></details></section>
   </div>
 
   <div class="pane" id="p-auto">
@@ -212,6 +213,21 @@
     el.innerHTML = '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + T.CTRLS.map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>` + c.blades.map((b, i) => `<td><input type="number" step="any" aria-label="${T.CTRL_NAMES[k]} ${esc(b.name)}" data-k="${k}" data-i="${i}" value="${mv[k][i] || ''}" placeholder="0"></td>`).join('') + '</tr>').join('');
     el.querySelectorAll('input').forEach(x => { x.oninput = () => { mv[x.dataset.k][+x.dataset.i] = +x.value || 0; on(); }; });
   }
+  // Redraw in place. A box reports its change while the next one is being tapped; replacing that next
+  // box would lose the tap, and on a phone the keyboard with it.
+  function morph(a, b) {
+    const o = [...a.childNodes], n = [...b.childNodes];
+    n.forEach((y, i) => {
+      const x = o[i]; if (!x) { a.appendChild(y); return; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || x.type !== y.type) { a.replaceChild(y, x); return; }
+      if (x.nodeType !== 1) { if (x.data !== y.data) x.data = y.data; return; }
+      [...x.attributes].forEach(t => { if (!y.hasAttribute(t.name)) x.removeAttribute(t.name); });
+      [...y.attributes].forEach(t => { if (x.getAttribute(t.name) !== t.value) x.setAttribute(t.name, t.value); });
+      const v = y.value; morph(x, y); if (['INPUT', 'SELECT'].includes(x.nodeName) && x.value !== v) x.value = v;
+    });
+    o.slice(n.length).forEach(x => x.remove());
+  }
+  function put(id, html) { const t = document.createElement('div'); t.innerHTML = html; morph($(id), t); }
   function renderEntry() {
     const c = C(), d = A().draft, edit = editing();
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
@@ -353,22 +369,24 @@
   const tOn = () => { const t = tail(); return TL.stations.map((_, i) => Math.round((t.start[i] + t.runs.reduce((s, r) => s + r.move[i], 0) + t.draft.move[i]) * 10) / 10); };
   const tBlade = s => (s.blade ? 'blade 2' : 'TARGET blade'), tEnd = s => (s.end === 'head' ? 'bolt head, leading edge' : 'nut, trailing edge');
   const tName = s => (s.kind === 'wheel' ? `Wheel ${s.angle || 360}° (${TL.clock(s.angle)} o'clock)` : s.kind === 'hub' ? `Hub end ${s.angle}° (${s.angle === 315 ? 'upper right' : 'lower left'})` : `${tBlade(s)[0].toUpperCase() + tBlade(s).slice(1)}, ${tEnd(s)} (${s.angle}°)`);
-  const hubName = g => (g ? `${{ 15: 'small ', 20: 'medium ', 25: 'large ' }[g] || ''}${g} g` : 'none');
+  const hubName = g => (g ? `${{ 15: 'small ≈', 20: 'medium ≈', 25: 'large ≈' }[g] || ''}${g} g` : 'not entered');
   // was: grams on each point before the move, to name a hub weight swap.
   const tMoves = (m, was) => m.map((g, i) => (g && TL.stations[i].kind === 'hub' ? `<li><b style="min-width:0">${was[i] ? `Swap ${hubName(was[i])} for ${hubName(was[i] + g)}` : `Add ${hubName(g)}`}</b> at ${tName(TL.stations[i])}</li>` : g ? `<li><b style="min-width:0">${g > 0 ? 'Add' : 'Remove'} ${Math.abs(g)} g</b> ${g > 0 ? 'at' : 'from'} ${tName(TL.stations[i])}</li>` : '')).join('');
   const tPending = () => tail().draft.move.some(x => x);
   function renderTail() {
-    const t = tail(), d = t.draft, on = tOn(), first = !t.runs.length, last = t.runs[t.runs.length - 1], USE = { rec: ['Recommended', { wheel: true, bolt: true, hub: true }], wheel: ['Wheel only', { wheel: true }], bolt: ['Blade bolts only', { bolt: true }] }; if (on[16] || on[17]) USE.hub = ['Hub weights only', { hub: true }];
+    const t = tail(), d = t.draft, on = tOn(), first = !t.runs.length, last = t.runs[t.runs.length - 1], USE = { rec: ['Recommended', { wheel: true, bolt: true, hub: true }], wheel: ['Wheel only', { wheel: true }] }; if (on.slice(12, 16).some(x => x)) USE.bolt = ['Blade bolts only', { bolt: true }]; if (on[16] || on[17]) USE.hub = ['Hub weights only', { hub: true }];
     $('tlT').textContent = `Tail rotor run ${t.runs.length + 1}`; $('tlL').value = d.level == null ? '' : d.level; $('tlP').value = d.phase == null ? '' : d.phase; $('tlB').checked = first || !!d.baseline; $('tlB').disabled = first;
     $('tlM').innerHTML = tPending() ? `<p><b>Moved since the last run</b></p><ul class="do" style="font-size:15px">${tMoves(d.move, on.map((x, i) => x - d.move[i]))}</ul><div class="row"><button id="tlX">Undo this move</button></div>` : first ? '' : '<p class="mute">No move entered since the last run. If you moved weight, enter it in the picture below and tap "I made this move" first.</p>';
     if ($('tlX')) $('tlX').onclick = () => { d.move = TL.zero(); tPlan = null; tAlt = 'auto'; save(); renderTail(); };
     tFit = t.runs.length ? TL.fit(t.runs) : null; tOpt = {};
     if (tFit && !tPending()) { Object.keys(USE).forEach(k => { tOpt[k] = TL.pick(tFit, TL.ladder(tFit, on, USE[k][1])); }); if (tAlt === 'auto') { tAlt = 'rec'; tPlan = null; } }
     if (!tPlan || tPending()) tPlan = (tOpt[tAlt] || TL.zero()).slice();
-    $('tlO').innerHTML = Object.keys(tOpt).map(k => { const p = TL.predict(tFit, tOpt[k]); return `<button data-o="${k}" class="${k === tAlt ? 'on' : ''}" aria-pressed="${k === tAlt}">${USE[k][0]}<br><span class="mute">${tOpt[k].some(x => x) ? f(p.level, 2) + ' IPS after' : 'no move'}</span></button>`; }).join('');
+    put('tlO', Object.keys(tOpt).map(k => { const p = TL.predict(tFit, tOpt[k]); return `<button data-o="${k}" class="${k === tAlt ? 'on' : ''}" aria-pressed="${k === tAlt}">${USE[k][0]}<br><span class="mute">${tOpt[k].some(x => x) ? f(p.level, 2) + ' IPS after' : 'no move'}</span></button>`; }).join(''));
     $('tlO').querySelectorAll('button').forEach(b => { b.onclick = () => { tAlt = b.dataset.o; tPlan = tOpt[tAlt].slice(); renderTail(); }; });
     const lim = TL.limit, few = tFit && !tFit.learned;
-    $('tlN').innerHTML = !last ? '<p>Save a run above to get a recommendation. Tap any point to enter weight that is already on.</p>' : tPending() ? '<p><b>Move made. Run again and enter the new reading above.</b></p>' : (last.level <= lim ? `<p><b>✓ ${f(last.level, 2)} IPS is within the ${lim} IPS limit. No move is needed.</b></p>` : `<p><b>⚠ ${f(last.level, 2)} IPS is over the ${lim} IPS limit.</b></p>`) + (few && last.level > lim ? '<p class="mute">First move: this uses MicroVib\'s starting numbers, which may not fit this aircraft. It is kept short on purpose. Run again after it, and the page learns the real effect.</p>' : '');
+    $('tlN').innerHTML = !last ? '<p>Save a run above to get a recommendation. Tap any point to enter weight that is already on.</p>' : tPending() ? '<p><b>Move made. Run again and enter the new reading above.</b></p>' : (last.level <= lim ? `<p><b>✓ ${f(last.level, 2)} IPS is within the ${lim} IPS limit. No move is needed.</b></p>` : `<p><b>⚠ ${f(last.level, 2)} IPS is over the ${lim} IPS limit.</b></p>`) + (few && last.level > lim ? '<p class="mute">First move: this uses starting numbers, your weight effects and MicroVib\'s tach angle, which may not fit this aircraft exactly. It is kept short on purpose. Run again after it, and the page learns the real effect.</p>' : '');
+    const miss = k => TL.stations.filter((s, i) => s.kind === k && !on[i]).map(s => s.angle + '°').join(', '), mb = miss('bolt'), mh = miss('hub');
+    if (mb || mh) $('tlN').innerHTML += `<p class="warn" id="tlY">Not entered yet: ${[mb && 'blade bolt ends ' + mb, mh && 'hub ends ' + mh].filter(Boolean).join('; ')}. These always carry weight. Tap each one in the picture and enter what is on it, and the page can recommend changes there.</p>`;
     $('tlU').hidden = first; drawTail();
     $('tlH').innerHTML = first ? '<tr><td>No runs yet.</td></tr>' : '<tr><th>#</th><th>Date</th><th>IPS</th><th>Phase</th><th>Move before it</th></tr>' + t.runs.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(String(r.when).slice(0, 10))}</td><td>${f(r.level, 2)}${r.level <= lim ? ' ✓' : ''}</td><td>${f(r.phase, 0)}°</td><td>${r.baseline ? 'starting point' : r.move.map((g, k) => (g ? `${sg(g)} g ${tName(TL.stations[k])}` : '')).filter(Boolean).join('<br>') || 'none'}</td></tr>`).join('');
   }
@@ -404,18 +422,22 @@
       else { const right = x > CX, u = x + (right ? 27 : -27), o = right ? 'start' : 'end', l = s.kind === 'hub' ? ['Hub', 'weight'] : s.end === 'head' ? ['Bolt head', 'leading edge'] : ['Nut', 'trailing edge']; g += txt(u, y - 6, (s.kind === 'hub' ? '≈' : '') + a, { a: o, w: 700, s: 16 }) + l.map((t, k) => txt(u, y + 9 + 14 * k, t, { a: o, c: 'var(--mute)' })).join(''); }
     });
     const lg = (id, c, v) => `<linearGradient id="${id}"${v ? ' x2="0" y2="1"' : ''}>${c.map((k, n) => `<stop offset="${n / (c.length - 1)}" stop-color="${k}"/>`).join('')}</linearGradient>`;
-    $('tlF').innerHTML = `<svg viewBox="-14 0 408 704" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs>${lg('gW', ['#dfe3e7', '#ffffff', '#f4f5f7', '#cfd4d9'])}${lg('gM', ['#7c838c', '#d5d9dd', '#aeb4bb', '#6d747d'])}${lg('gD', ['#3b4048', '#7a818a', '#3b4048'])}${lg('gP', ['#e3e6e9', '#b9bfc6'], 1)}<marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`;
+    put('tlF', `<svg viewBox="-14 0 408 704" style="max-width:520px;margin:0 auto" role="group" aria-label="Tail rotor and balance wheel seen from the left side of the helicopter"><defs>${lg('gW', ['#dfe3e7', '#ffffff', '#f4f5f7', '#cfd4d9'])}${lg('gM', ['#7c838c', '#d5d9dd', '#aeb4bb', '#6d747d'])}${lg('gD', ['#3b4048', '#7a818a', '#3b4048'])}${lg('gP', ['#e3e6e9', '#b9bfc6'], 1)}<marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${g}</svg>`);
     $('tlF').querySelectorAll('[data-s]').forEach(e => { const go = () => { tSel = +e.dataset.s; drawTail(); }; e.onclick = go; e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); $('tlF').querySelector(`[data-s="${tSel}"]`).focus(); } }; });
-    $('tlE').innerHTML = `<label>Point<select id="tlI">${TL.stations.map((s, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(s))}</option>`).join('')}</select></label><label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${on[tSel]}"></label>${tPending() ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"></label>`}`;
-    if (TL.stations[tSel].kind === 'hub') { const w = on[tSel], opt = (z, v, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${hubName(z)}</option>`, sz = [0].concat(TL.hubSizes), list = sz.includes(w) ? sz : sz.concat(w); $('tlW').outerHTML = `<select id="tlW">${list.map(z => opt(z, z, z === w)).join('')}</select>`; if ($('tlA')) { $('tlA').parentNode.firstChild.data = 'Change to'; $('tlA').outerHTML = `<select id="tlA">${list.map(z => opt(z, z - w, z - w === tPlan[tSel])).join('')}</select>`; } }
+    const st = TL.stations[tSel], cur = on[tSel], pend = tPending(), opt = (z, v, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${hubName(z)}</option>`, sz = [0].concat(TL.hubSizes), list = sz.includes(cur) ? sz : sz.concat(cur), bolt = st.kind === 'bolt';
+    put('tlE', `<label>Point<select id="tlI">${TL.stations.map((q, i) => `<option value="${i}"${i === tSel ? ' selected' : ''}>${esc(tName(q))}</option>`).join('')}</select></label>` + (st.kind === 'hub'
+      ? `<label>On now, g<select id="tlW">${list.map(z => opt(z, z, z === cur)).join('')}</select></label>${pend ? '' : `<label>Change to<select id="tlA"${cur ? '' : ' disabled'}>${(cur ? list.filter(z => z) : [0]).map(z => opt(z, z - cur, z - cur === tPlan[tSel])).join('')}</select></label>`}`
+      : `<label>On now, g<input type="number" step="any" min="0" id="tlW" style="width:90px" value="${bolt && !cur ? '' : cur}" placeholder="${bolt ? '5 to 16' : '0'}"></label>${pend ? '' : `<label>Change, g (− removes)<input type="number" step="any" id="tlA" style="width:120px" value="${tPlan[tSel] || ''}" placeholder="0"${bolt && !cur ? ' disabled' : ''}></label>`}`));
+    // Unlock the change box while typing, so it takes the very next tap.
+    if (bolt && !cur && $('tlA')) $('tlW').oninput = () => { $('tlA').disabled = !(+$('tlW').value > 0); }; else $('tlW').oninput = null;
     $('tlI').onchange = () => { tSel = +$('tlI').value; drawTail(); };
     $('tlW').onchange = () => { if (!(+$('tlW').value >= 0)) return drawTail(); tail().start[tSel] += +$('tlW').value - tOn()[tSel]; tAlt = 'auto'; save(); renderTail(); };
     if ($('tlA')) $('tlA').onchange = () => { tPlan[tSel] = +$('tlA').value || 0; tAlt = ''; $('tlO').querySelectorAll('button').forEach(b => { b.className = ''; b.setAttribute('aria-pressed', 'false'); }); drawTail(); };
     const any = tPlan.some(x => x), p0 = tFit && TL.predict(tFit, TL.zero()), p = tFit && TL.predict(tFit, tPlan), show = tFit && !tPending();
     $('tlD').innerHTML = tMoves(tPlan, on); $('tlG').style.display = any ? '' : 'none';
-    $('tlC').innerHTML = TL.check(on.map((x, i) => x + tPlan[i])).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join(''); $('tlV').style.display = show ? '' : 'none'; if (!show) return;
+    $('tlC').innerHTML = TL.check(on.map((x, i) => x + tPlan[i]), on).map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join(''); $('tlV').style.display = show ? '' : 'none'; if (!show) return;
     const e = TL.effect(tFit);
-    $('tlQ').innerHTML = polarCard('Tail rotor', [{ ...p0, regime: 'T/R BAL' }], [{ ...p, regime: 'T/R BAL' }], TL.limit, TL.stations.filter(s => s.kind === 'wheel' && s.angle % 90 === 0).map(s => [String(s.angle || 360), -e.tach - s.angle]), 'Bold numbers on the rim: adding weight at that wheel position moves the point that way.') + `<div><p>Hollow is now, solid is predicted, and the shaded area is the likely range.</p><p class="mute">${tFit.learned ? `Learned from your runs: about ${f(e.sens, 1)} g on the wheel per IPS, tach angle ${f(e.tach, 0)}°.` : 'Nothing learned yet: 16 g per IPS and 120° from MicroVib.'}</p></div>`; tips();
+    $('tlQ').innerHTML = polarCard('Tail rotor', [{ ...p0, regime: 'T/R BAL' }], [{ ...p, regime: 'T/R BAL' }], TL.limit, TL.stations.filter(s => s.kind === 'wheel' && s.angle % 90 === 0).map(s => [String(s.angle || 360), -e.tach - s.angle]), 'Bold numbers on the rim: adding weight at that wheel position moves the point that way.') + `<div><p>Hollow is now, solid is predicted, and the shaded area is the likely range.</p><p class="mute">${tFit.learned ? `Learned from your runs: about ${f(e.sens, 1)} g on the wheel per IPS, tach angle ${f(e.tach, 0)}°.` : 'Nothing learned yet: 25 g on the wheel is taken as 0.68 IPS, tach angle 120° from MicroVib.'}</p></div>`; tips();
   }
   ['tlL', 'tlP'].forEach(id => { $(id).oninput = () => { const d = tail().draft; d[id === 'tlL' ? 'level' : 'phase'] = $(id).value.trim() === '' ? null : +$(id).value; save(); }; });
   $('tlB').onchange = () => { tail().draft.baseline = $('tlB').checked; save(); };
@@ -424,7 +446,7 @@
     const base = !t.runs.length || !!d.baseline; if (base) d.move.forEach((g, i) => { t.start[i] += g; });
     t.runs.push({ when: new Date().toISOString(), level: d.level, phase: d.phase, baseline: base, move: base ? TL.zero() : d.move }); t.draft = { move: TL.zero() }; tPlan = null; tAlt = 'auto'; save(); renderTail(); say('Tail rotor run saved.');
   };
-  $('tlK').onclick = () => { const neg = tOn().some((x, i) => x + tPlan[i] < 0); if (neg) return say('That removes more than is on the rotor. Correct "On now" first.', true); tail().draft.move = tPlan.slice(); tPlan = null; tAlt = 'auto'; save(); renderTail(); $('tlT').scrollIntoView({ behavior: 'smooth' }); };
+  $('tlK').onclick = () => { const neg = tOn().some((x, i) => x + tPlan[i] < 0); if (neg) return say('That removes more than is on the rotor. Correct "On now" first.', true); if (tOn().some((x, i) => i > 11 && x > 0 && x + tPlan[i] === 0)) return say('A blade bolt or hub end cannot be left without weight.', true); tail().draft.move = tPlan.slice(); tPlan = null; tAlt = 'auto'; save(); renderTail(); $('tlT').scrollIntoView({ behavior: 'smooth' }); };
   $('tlZ').onclick = () => { tPlan = TL.zero(); tAlt = ''; renderTail(); };
   $('tlU').onclick = () => { const t = tail(), r = t.runs.pop(); if (!r) return; t.draft = { level: r.level, phase: r.phase, baseline: r.baseline && t.runs.length > 0, move: r.move.map((g, i) => g + t.draft.move[i]) }; tPlan = null; tAlt = 'auto'; save(); renderTail(); say('Last run reopened. Correct it and save it again.'); $('tlT').scrollIntoView({ behavior: 'smooth' }); };
 
@@ -457,16 +479,16 @@
   }
   function renderSetup() {
     const c = C(), n = installed();
-    $('inst').innerHTML = '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + ['tab', 'wt'].map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>${c.blades.map((b, i) => `<td><input type="number" step="any" data-k="${k}" data-i="${i}" aria-label="Installed ${T.CTRL_NAMES[k]} ${esc(b.name)}" value="${n[k][i]}"></td>`).join('')}</tr>`).join('');
+    put('inst', '<tr><th></th>' + c.blades.map(b => `<th>${bn(b)}</th>`).join('') + '</tr>' + ['tab', 'wt'].map(k => `<tr><td>${T.CTRL_NAMES[k]}, ${esc(c.ctrl[k].unit)}</td>${c.blades.map((b, i) => `<td><input type="number" step="any" data-k="${k}" data-i="${i}" aria-label="Installed ${T.CTRL_NAMES[k]} ${esc(b.name)}" value="${n[k][i]}"></td>`).join('')}</tr>`).join(''));
     $('inst').querySelectorAll('input').forEach(x => { x.onchange = () => { const k = x.dataset.k, i = +x.dataset.i; A().start[k][i] += (+x.value || 0) - installed()[k][i]; plan = null; alt = 'auto'; save(); renderAll(); }; });
-    $('marks').innerHTML = c.blades.map((b, i) => `<label>${esc(b.name)}<input type="text" maxlength="20" style="width:130px" data-m="${i}" value="${esc(b.mark || '')}"></label>`).join('');
+    put('marks', c.blades.map((b, i) => `<label>${esc(b.name)}<input type="text" maxlength="20" style="width:130px" data-m="${i}" value="${esc(b.mark || '')}"></label>`).join(''));
     $('marks').querySelectorAll('input').forEach(x => { x.onchange = () => { c.blades[+x.dataset.m].mark = x.value.trim(); save(); renderAll(); }; });
     const F = [['limits.vib', 'Vibration limit, IPS'], ['limits.track', 'Track spread limit, ' + tu()], ['ctrl.pl.step', 'Pitch link step'], ['ctrl.pl.maxMove', 'Pitch link max per move'], ['ctrl.tab.step', 'Tab step, deg'], ['ctrl.tab.max', 'Tab max, ± deg'], ['ctrl.wt.step', 'Weight step, g'], ['ctrl.wt.max', 'Weight max per blade, g'], ['noise.vib', 'Reading repeatability, IPS'], ['noise.track', 'Track repeatability, ' + tu()]];
     const lk = p => (p.endsWith('.track') ? tk() : 1);
     const ref = p => { const a = p.split('.'), k = a.pop(); return [a.reduce((o, q) => o[q], c), k]; };
-    $('lim').innerHTML = F.map(([p, l]) => { const [o, k] = ref(p); return `<label>${l}<input type="number" step="any" style="width:130px" data-p="${p}" value="${+(o[k] * lk(p)).toFixed(4)}"></label>`; }).join('');
+    put('lim', F.map(([p, l]) => { const [o, k] = ref(p); return `<label>${l}<input type="number" step="any" style="width:130px" data-p="${p}" value="${+(o[k] * lk(p)).toFixed(4)}"></label>`; }).join(''));
     $('lim').querySelectorAll('input').forEach(x => { x.onchange = () => { const [o, k] = ref(x.dataset.p); if (!(+x.value > 0)) { x.value = +(o[k] * lk(x.dataset.p)).toFixed(4); return say('That value must be above 0.', true); } o[k] = +x.value / lk(x.dataset.p); plan = null; alt = 'auto'; save(); renderAll(); }; });
-    $('wts').innerHTML = c.regimes.map((r, i) => `<label>${esc(r.name)}<select data-w="${i}">${[[0, 'Ignore'], [0.5, 'Half'], [1, 'Normal'], [2, 'Double']].concat([0, 0.5, 1, 2].includes(r.weight) ? [] : [[r.weight, r.weight + ' times']]).map(([v, t]) => `<option value="${v}"${v === r.weight ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('');
+    put('wts', c.regimes.map((r, i) => `<label>${esc(r.name)}<select data-w="${i}">${[[0, 'Ignore'], [0.5, 'Half'], [1, 'Normal'], [2, 'Double']].concat([0, 0.5, 1, 2].includes(r.weight) ? [] : [[r.weight, r.weight + ' times']]).map(([v, t]) => `<option value="${v}"${v === r.weight ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join(''));
     $('wts').querySelectorAll('select').forEach(x => { x.onchange = () => { c.regimes[+x.dataset.w].weight = Math.max(0, +x.value || 0); plan = null; alt = 'auto'; save(); renderAll(); }; });
     $('cfg').value = JSON.stringify(c, null, 1);
   }

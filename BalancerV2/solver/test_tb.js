@@ -121,24 +121,28 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
   // Clockwise rotation leads towards 3 o'clock at the top and 9 at the bottom, so the heads must too.
   ok(TL.stations.filter(s => s.kind === 'bolt').every(s => { const x = -Math.sin(s.angle * Math.PI / 180), up = s.blade === 0; return (s.end === 'head') === (up ? x > 0 : x < 0); }), 'bolt heads sit on the leading edge of both blades');
   // Before anything is learned the ideal weight is MicroVib's own solution, and mv2 predicts the same.
-  const f = TL.fit([{ baseline: true, level: 0.5, phase: 150, move: z }]), s = M2.solve([{ level: 0.5, phase: 150, sens: 16, tach: 120 }]); ok(near(s.mag, 8, 1e-6) && near(s.angle, 270, 1e-6), 'mv2 solution is 8 g at 270');
-  ok(TL.predict(f, at(idx('wheel', 270), 8)).level < 0.002, 'the same weight cancels it here'); { const p = TL.predict(f, at(idx('wheel', 60), 6)), q = M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 6, 60); ok(near(p.level, q.level, 0.002) && near(p.phase, q.phase, 0.3), 'prediction agrees with mv2'); }
-  ok(near(TL.predict(f, at(idx('bolt', 350), 1)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 4, 350).level, 0.002), 'a washer gram counts four times');
-  ok(near(TL.predict(f, at(idx('hub', 315), 5)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 4, 315).level, 0.002), '5 g on a hub end is 0.25 IPS at the starting numbers');
+  const SW = 25 / 0.68, f = TL.fit([{ baseline: true, level: 0.5, phase: 150, move: z }]), s = M2.solve([{ level: 0.5, phase: 150, sens: SW, tach: 120 }]); ok(near(s.mag, SW / 2, 1e-6) && near(s.angle, 270, 1e-6), 'mv2 solution is at 270');
+  ok(TL.predict(f, at(idx('wheel', 270), SW / 2)).level < 0.002, 'the same weight cancels it here'); { const p = TL.predict(f, at(idx('wheel', 60), 6)), q = M2.predict({ level: 0.5, phase: 150, sens: SW, tach: 120 }, 6, 60); ok(near(p.level, q.level, 0.002) && near(p.phase, q.phase, 0.3), 'prediction agrees with mv2'); }
+  ok(near(TL.predict(f, at(idx('bolt', 350), 1)).level, M2.predict({ level: 0.5, phase: 150, sens: SW, tach: 120 }, SW / 4, 350).level, 0.002), 'a washer gram is 0.25 IPS');
+  ok(near(TL.predict(f, at(idx('wheel', 90), 25)).level, 0.5 + 0.68, 0.002), 'a full wheel bolt moves 0.68 IPS');
+  ok(near(TL.predict(f, at(idx('hub', 315), 5)).level, M2.predict({ level: 0.5, phase: 150, sens: SW, tach: 120 }, SW / 4, 315).level, 0.002), '5 g on a hub end is 0.25 IPS at the starting numbers');
   ok(TL.ladder(f, z, { wheel: true, bolt: true, hub: true }).filter(Boolean).every(q => q.move.length === 18 && !q.move[16] && !q.move[17]), 'hub ends stay out until a weight is entered');
   { const on = TL.zero(); on[16] = 15; on[17] = 20; const g = TL.fit([{ baseline: true, level: 0.5, phase: 105, move: z }]), t0 = Date.now(), all = TL.ladder(g, on, { wheel: true, bolt: true, hub: true }).filter(Boolean), ms = Date.now() - t0, only = TL.ladder(g, on, { hub: true }).filter(Boolean);
     ok(only.length > 1 && only.every(q => [16, 17].every(i => TL.hubSizes.includes(on[i] + q.move[i])) && q.move.slice(0, 16).every(x => !x)), 'hub moves swap between the three sizes');
+    { const o1 = TL.zero(); o1[16] = 15; ok(TL.ladder(g, o1, { wheel: true, bolt: true, hub: true }).filter(Boolean).every(q => !q.move[17]), 'no move on a hub end that was not entered'); }
     ok(all.every((q, n) => !only[n] || q.cost <= only[n].cost + 1e-12), 'every option together is never worse'); ok(TL.check(at(16, 18)).length === 1 && !TL.check(at(16, 25)).length, 'odd hub weight reported'); console.log('tail ladder with hub ends: ' + ms + ' ms'); }
+  ok(TL.check(z, at(12, 6)).length === 1 && TL.check(z, at(16, 15)).length === 1 && !TL.check(z, at(0, 6)).length && !TL.check(z, z).length, 'stripping an entered end bare is reported, a blank end is not');
   // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
   let done = 0, runs = 0, shorter = 0; const N = 40;
-  for (let k = 0; k < N; k++) { const sens = 16 * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero(), log = [], mv = TL.zero();
+  for (let k = 0; k < N; k++) { const sens = SW * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero().map((_, i) => (i > 11 && i < 16 ? 5 + (k * 7 + i * 3) % 12 : 0)), log = [], mv = TL.zero();
     for (let r = 0; r < 8; r++) { const x = v[0] + 0.02 * gs(), y = v[1] + 0.02 * gs(); log.push({ baseline: !r, level: Math.hypot(x, y), phase: Math.atan2(y, x) * 180 / Math.PI, move: mv });
       if (Math.hypot(...v) <= 0.2) { done++; runs += r; break; }
-      const fit = TL.fit(log), lad = TL.ladder(fit, on, { wheel: true, bolt: true }); mv = TL.pick(fit, lad); on = on.map((g, i) => g + mv[i]); ok(!TL.check(on).length, 'tail move inside limits ' + TL.check(on));
-      mv.forEach((g, i) => { const q = TL.stations[i], t = -q.angle * Math.PI / 180, e = g * (q.kind === 'bolt' ? 4 : 1), c = Math.cos(t) * e, d = Math.sin(t) * e; v = [v[0] + a[0] * c - a[1] * d, v[1] + a[0] * d + a[1] * c]; }); } }
+      const fit = TL.fit(log), lad = TL.ladder(fit, on, { wheel: true, bolt: true }); mv = TL.pick(fit, lad); on = on.map((g, i) => g + mv[i]); ok(!TL.check(on).length && on.slice(12, 16).every(x => x >= 5 && x <= 16), 'tail move inside limits, 5 to 16 g on every bolt end ' + TL.check(on));
+      mv.forEach((g, i) => { const q = TL.stations[i], t = -q.angle * Math.PI / 180, e = g * TL.mult(q), c = Math.cos(t) * e, d = Math.sin(t) * e; v = [v[0] + a[0] * c - a[1] * d, v[1] + a[0] * d + a[1] * c]; }); } }
   console.log('tail rotor: ' + done + '/' + N + ' simulated jobs in limits, ' + (runs / done).toFixed(1) + ' moves on average'); ok(done >= 0.95 * N, 'tail jobs finish');
   const full = TL.zero(); [0, 3, 6, 9].forEach(i => { full[i] = 10; }); ok(TL.ladder(f, full, { wheel: true, bolt: false }).filter(Boolean).every(q => !TL.check(full.map((g, i) => g + q.move[i])).length), 'never a fifth wheel bolt');
-  ok(TL.ladder(f, z, { wheel: false, bolt: true }).filter(Boolean).every(q => q.move.slice(0, 12).every(x => !x)) && TL.check(at(12, 4)).length === 1 && TL.check(at(0, 26)).length === 1, 'bolts only stays off the wheel, limits reported'); }
+  ok(TL.ladder(f, z, { bolt: true }).filter(Boolean).length === 1, 'no move on bolt ends that were not entered');
+  ok(TL.ladder(f, z.map((_, i) => (i > 11 && i < 16 ? 5 : 0)), { wheel: false, bolt: true }).filter(Boolean).every(q => q.move.slice(0, 12).every(x => !x)) && TL.check(at(12, 4)).length === 1 && TL.check(at(0, 26)).length === 1, 'bolts only stays off the wheel, limits reported'); }
 // Already in limits and quiet: no work.
 { const fit = T.fit(cfg, [{ baseline: true, data: { HOV: { lat: [0.02, 10], track: [0.02, 0, 0, -0.02] } } }]);
   ok(T.isZero(T.optimize(cfg, fit, T.zeroMove(cfg), use).move), 'no move when there is nothing to gain'); }

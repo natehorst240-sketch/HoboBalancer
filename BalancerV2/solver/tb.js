@@ -498,15 +498,17 @@
   // Wheel: twelve positions, at most four bolts, 25 g each with bolt and nut, 100 g in all, 0.2 IPS
   // (AN-MV2-A109 p. 6). Angles are the wheel's: 360 at the taped blade, counting against rotation.
   // Blade bolts (operator, 2026-10-22, not in the app note): washers under the head, on the leading
-  // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each; a gram does four times what
-  // it does on the wheel. Starting effect 16 g/IPS at 120 is MicroVib's group file, so its spread is
-  // wide. One effect is learned for both places; the factor of four is taken as given.
-  // Hub ends (operator, 2026-12-24): one weight each, 15, 20 or 25 g, about 0.25 IPS per 5 g. That is
-  // 0.05 IPS per gram against the wheel's starting 1/16, so 0.8. Photos put them 1.7 times as far out
-  // as the wheel holes, which would mean more; the operator's figure is used.
-  const TL = T.tail = { hubX: 0.8, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
+  // edge, and under the nut, on the trailing edge; always 5 to 16 g each, so zero
+  // means not entered and that end gets no move. Effects per
+  // gram are the operator's, 2026-12-24: a full 25 g wheel bolt moves 0.68 IPS at most, a blade bolt
+  // gram 0.25 IPS, and a hub end about 0.25 IPS from one size to the next. MicroVib's 16 g/IPS would
+  // give the wheel bolt 1.56 IPS, so only its angle, 120, is used; hence the wide spread. One scale is
+  // learned for all three places, their ratios are taken as given.
+  // Hub ends: always one weight each, about 15, 20 or 25 g (estimates, not weighed).
+  const PER = { wheel: 0.68 / 25, bolt: 0.25, hub: 0.05 };
+  const TL = T.tail = { per: PER, hubSizes: [15, 20, 25], limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, seed: { sens: 1 / PER.wheel, tach: 120, rel: 0.5 } };
   TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })), [315, 135].map(angle => ({ kind: 'hub', angle })));
-  TL.mult = s => ({ bolt: TL.boltX, hub: TL.hubX }[s.kind] || 1);
+  TL.mult = s => PER[s.kind] / PER.wheel;
   TL.zero = () => TL.stations.map(() => 0);
   // Hour on a clock face for someone standing at the left side looking at the rotor.
   TL.clock = angle => ((360 - angle) / 30 + 12) % 12 || 12;
@@ -521,28 +523,29 @@
   const tlAt = (fit, [zr, zi]) => { const H = [[1, 0, zr, -zi], [0, 1, zi, zr]]; return { m: H.map(h => dot(h, fit.x)), v: H.map(h => quad(fit.P, h)) }; };
   TL.predict = (fit, u) => { const { m, v } = tlAt(fit, tlW(u)); return { level: Math.hypot(m[0], m[1]), phase: mod360(Math.atan2(m[1], m[0]) / D2R), sd: Math.sqrt((v[0] + v[1]) / 2) }; };
   TL.effect = fit => ({ sens: 1 / Math.hypot(fit.x[2], fit.x[3]), tach: mod360(-Math.atan2(fit.x[3], fit.x[2]) / D2R) });
-  // Limits broken by what would be on the rotor.
-  TL.check = function (g) {
+  // Limits broken by what would be on the rotor. was: before the move, to tell an end stripped bare
+  // from one never entered.
+  TL.check = function (g, was) {
     const w = [], wheel = g.slice(0, 12), n = wheel.filter(x => x > 0).length, sum = wheel.reduce((a, b) => a + b, 0);
     if (n > TL.maxBolts) w.push(`${n} bolts on the wheel, ${TL.maxBolts} maximum`); if (sum > TL.maxWheel) w.push(`${+sum.toFixed(1)} g on the wheel, ${TL.maxWheel} g maximum`);
     g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `${s.kind === 'hub' ? 'Hub end' : 'Blade bolt'} ${s.angle}°`;
-      if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be 0 or ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
+      if (x < 0) w.push(`${at}: more removed than is on it`); else if (x === 0 && s.kind !== 'wheel' && was && was[i] > 0) w.push(`${at}: cannot be left without weight`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be ${TL.minStack} to ${TL.maxStack} g`); else if (s.kind === 'hub' && x > 0 && !TL.hubSizes.includes(x)) w.push(`${at}: ${x} g, the weights are ${TL.hubSizes.join(', ')} g`); });
     return w;
   };
   // Best move for each number of changes (0 to 4), at most two blade-bolt stacks and two wheel
-  // positions, or the hub ends with one stack. Hub ends join only once a weight is entered on one, since
-  // an empty entry may just mean nobody looked, and they are never left empty. Unknown effects are charged, so a first move is short. Grams carry a small cost.
+  // positions, or the hub ends with one stack. A hub end always carries one of the
+  // three weights (operator), so zero there means not entered and that end gets no move. Unknown effects are charged, so a first move is short. Grams carry a small cost.
   TL.ladder = function (fit, on, use) {
     const old = new Set(TL.check(on)), [vr, vi, ar, ai] = fit.x, P = fit.P, L = TL.limit;
-    const ok = u => TL.check(on.map((g, i) => g + u[i])).every(w => old.has(w));
+    const ok = u => TL.check(on.map((g, i) => g + u[i]), on).every(w => old.has(w));
     const cost = u => { const { m, v } = tlAt(fit, tlW(u)); let J = (m[0] ** 2 + m[1] ** 2 + v[0] + v[1]) / L ** 2 + 4 * Math.max(0, Math.hypot(m[0], m[1]) / L - 1) ** 2; u.forEach(x => { if (x) J += 0.03 + 0.01 * x; }); return J; };
     // The weight vector that minimizes the expected square: -(conj(a) v + cov) / (|a|^2 + var a).
     const den = ar * ar + ai * ai + P[2][2] + P[3][3], want = [-(ar * vr + ai * vi + P[0][2] + P[1][3]) / den, -(ar * vi - ai * vr + P[1][2] - P[0][3]) / den];
     const best = [{ move: TL.zero(), cost: cost(TL.zero()) }], keep = u => { const n = u.filter(x => x).length; if (n > 4) return; const J = cost(u); if ((!best[n] || J < best[n].cost - 1e-12) && ok(u)) best[n] = { move: u, cost: J }; };
-    const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
+    const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; if (g) for (let t = TL.minStack; t <= TL.maxStack; t++) if (t !== g) o.push(t - g); return o; });
     if (use.bolt) for (let i = 0; i < 4; i++) amounts[i].forEach(d => { stacks.push([[12 + i, d]]); for (let j = i + 1; j < 4; j++) amounts[j].forEach(e => stacks.push([[12 + i, d], [12 + j, e]])); });
     if (use.hub && (on[16] || on[17])) {
-      const h = [16, 17].map(i => [0].concat(TL.hubSizes.filter(z => z !== on[i]).map(z => z - on[i]))), one = stacks.filter(q => q.length < 2);
+      const h = [16, 17].map(i => [0].concat(on[i] ? TL.hubSizes.filter(z => z !== on[i]).map(z => z - on[i]) : [])), one = stacks.filter(q => q.length < 2);
       h[0].forEach(a => h[1].forEach(b => { if (a || b) one.forEach(q => stacks.push(q.concat(a ? [[16, a]] : [], b ? [[17, b]] : []))); }));
     }
     const dir = TL.stations.map(s => [Math.cos(s.angle * D2R), -Math.sin(s.angle * D2R)]), half = x => Math.round(x * 2) / 2, clip = (x, i) => Math.max(-Math.max(0, on[i]), Math.min(Math.max(0, TL.maxPer - on[i]), half(x)));
