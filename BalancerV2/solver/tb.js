@@ -501,16 +501,19 @@
   // edge, and under the nut, on the trailing edge; 0 or 5 to 16 g each; a gram does four times what
   // it does on the wheel. Starting effect 16 g/IPS at 120 is MicroVib's group file, so its spread is
   // wide. One effect is learned for both places; the factor of four is taken as given.
-  const TL = T.tail = { limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
-  TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })));
+  // Hub ends (operator photos): imbalance is grams times radius, and there they sit about 1.7 times as
+  // far out as the wheel holes. Their weight limit is unknown, so they are recorded, never recommended.
+  const TL = T.tail = { hubX: 1.7, limit: 0.2, maxBolts: 4, maxPer: 25, maxWheel: 100, minStack: 5, maxStack: 16, boltX: 4, seed: { sens: 16, tach: 120, rel: 0.5 } };
+  TL.stations = Array.from({ length: 12 }, (_, i) => ({ kind: 'wheel', angle: i * 30 })).concat([[350, 0, 'head'], [10, 0, 'nut'], [170, 1, 'head'], [190, 1, 'nut']].map(([angle, blade, end]) => ({ kind: 'bolt', angle, blade, end })), [315, 135].map(angle => ({ kind: 'hub', angle })));
+  TL.mult = s => ({ bolt: TL.boltX, hub: TL.hubX }[s.kind] || 1);
   TL.zero = () => TL.stations.map(() => 0);
   // Hour on a clock face for someone standing at the left side looking at the rotor.
   TL.clock = angle => ((360 - angle) / 30 + 12) % 12 || 12;
-  const tlW = u => TL.stations.reduce((s, q, i) => { const g = (+u[i] || 0) * (q.kind === 'bolt' ? TL.boltX : 1); return [s[0] + g * Math.cos(q.angle * D2R), s[1] - g * Math.sin(q.angle * D2R)]; }, [0, 0]);
+  const tlW = u => TL.stations.reduce((s, q, i) => { const g = (+u[i] || 0) * TL.mult(q); return [s[0] + g * Math.cos(q.angle * D2R), s[1] - g * Math.sin(q.angle * D2R)]; }, [0, 0]);
   TL.fit = function (runs) {
     const none = { sens: null, tach: 0, sd: 1e-6 }, cfg = { blades: TL.stations.map(s => ({ angle: s.angle })), noise: { vib: 0.03, vibDrift: 0.03 } };
     const reg = { name: 'TR', seed: { lat: { pl: none, tab: none, wt: { sens: TL.seed.sens, tach: TL.seed.tach, sd: TL.seed.rel / TL.seed.sens } } } };
-    const zero = TL.zero(), fl = runs.map(r => ({ baseline: r.baseline, move: { pl: zero, tab: zero, wt: r.move.map((g, i) => (+g || 0) * (TL.stations[i].kind === 'bolt' ? TL.boltX : 1)) }, data: { TR: { lat: [r.level, r.phase] } } }));
+    const zero = TL.zero(), fl = runs.map(r => ({ baseline: r.baseline, move: { pl: zero, tab: zero, wt: r.move.map((g, i) => (+g || 0) * TL.mult(TL.stations[i])) }, data: { TR: { lat: [r.level, r.phase] } } }));
     let best = null; SCALES.forEach(s => { const r = runChannel(cfg, reg, 'lat', fl, s), ll = r.ll - 0.5 * (Math.log(s) / 0.7) ** 2; if (!best || ll > best.ll + 1e-9) best = { ll, r }; });
     const f = best.r.f, ix = [0, 1, 6, 7]; return { x: ix.map(i => f.x[i]), P: ix.map(i => ix.map(j => f.P[i][j])), score: best.r.score, learned: best.r.score.some(s => s.moved) };
   };
@@ -521,7 +524,7 @@
   TL.check = function (g) {
     const w = [], wheel = g.slice(0, 12), n = wheel.filter(x => x > 0).length, sum = wheel.reduce((a, b) => a + b, 0);
     if (n > TL.maxBolts) w.push(`${n} bolts on the wheel, ${TL.maxBolts} maximum`); if (sum > TL.maxWheel) w.push(`${+sum.toFixed(1)} g on the wheel, ${TL.maxWheel} g maximum`);
-    g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `Blade bolt ${s.angle}°`;
+    g.forEach((x, i) => { const s = TL.stations[i], at = s.kind === 'wheel' ? `Wheel ${s.angle || 360}°` : `${s.kind === 'hub' ? 'Hub end' : 'Blade bolt'} ${s.angle}°`;
       if (x < 0) w.push(`${at}: more removed than is on it`); else if (s.kind === 'wheel' && x > TL.maxPer) w.push(`${at}: ${x} g, ${TL.maxPer} g maximum with bolt and nut`); else if (s.kind === 'bolt' && x > 0 && (x < TL.minStack || x > TL.maxStack)) w.push(`${at}: ${x} g, should be 0 or ${TL.minStack} to ${TL.maxStack} g`); });
     return w;
   };
@@ -534,7 +537,7 @@
     // The weight vector that minimizes the expected square: -(conj(a) v + cov) / (|a|^2 + var a).
     const den = ar * ar + ai * ai + P[2][2] + P[3][3], want = [-(ar * vr + ai * vi + P[0][2] + P[1][3]) / den, -(ar * vi - ai * vr + P[1][2] - P[0][3]) / den];
     const best = [{ move: TL.zero(), cost: cost(TL.zero()) }], keep = u => { const n = u.filter(x => x).length; if (n > 4) return; const J = cost(u); if ((!best[n] || J < best[n].cost - 1e-12) && ok(u)) best[n] = { move: u, cost: J }; };
-    const stacks = [[]], amounts = on.slice(12).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
+    const stacks = [[]], amounts = on.slice(12, 16).map(g => { const o = []; for (let t = 0; t <= TL.maxStack; t++) if ((t === 0 || t >= TL.minStack) && t !== g) o.push(t - g); return o; });
     if (use.bolt) for (let i = 0; i < 4; i++) amounts[i].forEach(d => { stacks.push([[12 + i, d]]); for (let j = i + 1; j < 4; j++) amounts[j].forEach(e => stacks.push([[12 + i, d], [12 + j, e]])); });
     const dir = TL.stations.map(s => [Math.cos(s.angle * D2R), -Math.sin(s.angle * D2R)]), half = x => Math.round(x * 2) / 2, clip = (x, i) => Math.max(-Math.max(0, on[i]), Math.min(Math.max(0, TL.maxPer - on[i]), half(x)));
     stacks.forEach(st => {

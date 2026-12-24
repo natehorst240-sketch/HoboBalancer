@@ -124,6 +124,8 @@ for (const ph of [0, 90, 180, 270]) { const f = T.fit(cfg, [{ baseline: true, da
   const f = TL.fit([{ baseline: true, level: 0.5, phase: 150, move: z }]), s = M2.solve([{ level: 0.5, phase: 150, sens: 16, tach: 120 }]); ok(near(s.mag, 8, 1e-6) && near(s.angle, 270, 1e-6), 'mv2 solution is 8 g at 270');
   ok(TL.predict(f, at(idx('wheel', 270), 8)).level < 0.002, 'the same weight cancels it here'); { const p = TL.predict(f, at(idx('wheel', 60), 6)), q = M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 6, 60); ok(near(p.level, q.level, 0.002) && near(p.phase, q.phase, 0.3), 'prediction agrees with mv2'); }
   ok(near(TL.predict(f, at(idx('bolt', 350), 1)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 4, 350).level, 0.002), 'a washer gram counts four times');
+  ok(near(TL.predict(f, at(idx('hub', 315), 2)).level, M2.predict({ level: 0.5, phase: 150, sens: 16, tach: 120 }, 3.4, 315).level, 0.002), 'hub end counts 1.7 times the wheel');
+  ok(TL.ladder(f, z, { wheel: true, bolt: true }).filter(Boolean).every(q => q.move.length === 18 && !q.move[16] && !q.move[17]), 'hub ends are never recommended');
   // Whole jobs on made-up rotors whose true effect is well off the starting numbers.
   let done = 0, runs = 0, shorter = 0; const N = 40;
   for (let k = 0; k < N; k++) { const sens = 16 * Math.exp(0.35 * gs()), tach = 120 + 45 * gs(), a = [Math.cos(tach * Math.PI / 180) / sens, -Math.sin(tach * Math.PI / 180) / sens]; let v = [0.45 * gs(), 0.45 * gs()], on = TL.zero(), log = [], mv = TL.zero();
