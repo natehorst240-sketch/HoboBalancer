@@ -61,6 +61,18 @@
   .dab { display:inline-block; width:13px; height:13px; border-radius:3px; border:1px solid var(--mute); margin-right:6px; vertical-align:-1px }
   .orientation > :first-child { text-align:left } .orientation > :last-child { text-align:right } .orientation small { display:block; font-weight:400; color:var(--mute) }
   @media(min-width:900px){ .wheel {grid-template-columns: minmax(0,1fr) minmax(0,1fr)} .wheel>aside {position:sticky;top:16px} }
+  .photoDialog { width:min(960px,96vw); max-height:92dvh; border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--ink); padding:0 }
+  .photoDialog::backdrop { background:#08112099 }
+  .photoDialog article { display:grid; gap:16px; padding:16px; border-block:1px solid var(--line); overflow-wrap:anywhere }
+  .photoDialog article>* { min-width:0 }
+  @media(min-width:720px) { .photoDialog article { grid-template-columns:1.2fr 1fr } }
+  #photoList canvas { width:100%; display:block; cursor:crosshair; margin-bottom:10px }
+  .photoDialog footer { position:sticky; bottom:0; background:var(--card); padding:12px; border-top:1px solid var(--line) }
+  .photoDialog input[type=number] { width:100px }
+  .photoDialog .reading { font-weight:600; margin:12px 0 }
+  .photoDialog button:disabled { opacity:.55; cursor:default }
+  .proof { display:block; font-size:12px; padding:2px 6px; color:var(--acc) }
+  [data-camera] { padding:5px; font-size:13px }
 </style>
 </head>
 <body>
@@ -95,6 +107,10 @@
     <details><summary>Track and ground run notes</summary><p class="mute">Leave blank anything you did not measure. Track is each blade's height, up positive, against any reference. The MicroVib screen shows heights only as bars, so importing the saved .TRK is more exact than reading them off.</p>
     <p class="mute">GND is flat pitch; GND 20% is collective raised to about 20% torque. Keep them in their own rows, because they respond differently. Flat-pitch lateral counts for half in the recommendation; flat-pitch track counts in full.</p></details>
     <div class="row"><label>Import MicroVib .HST or .TRK<input type="file" id="mv" accept=".hst,.HST,.trk,.TRK"></label><label id="gBox">GND LT runs were made at<select id="gAt"><option value="GND">flat pitch</option><option value="GND 20%">about 20% torque</option></select></label><button id="demo">Load simulated example</button></div>
+    <div class="row"><button id="photoImport">Import photos</button>
+    <span class="mute">One flight per batch · MicroVib II · Review before copying</span></div>
+    <input hidden type="file" multiple accept="image/*" id="photoFiles">
+    <input hidden type="file" accept="image/*" capture="environment" id="photoCapture">
     <div id="trk"></div>
     <p class="mute" id="entryHint"></p><div class="scroll"><table id="ent"></table></div>
     <h3>Moves made since the previous flight</h3>
@@ -142,7 +158,7 @@
 
   <div class="pane" id="p-tail">
   <section class="card">
-    <h2 id="tlT">Tail rotor run 1</h2>
+    <button data-camera="tail" style="float:right">📷 Tail photo</button><h2 id="tlT">Tail rotor run 1</h2>
     <p class="mute">100% RPM (2096 tail rotor RPM) on the ground, collective down, cyclic centered, zero pitch: right pedal forward. At least 5 averages. Never fly with the balance equipment on the tail.</p>
     <div class="row"><label>Vibration, IPS<input type="number" step="any" id="tlL"></label><label>Phase, °<input type="number" step="any" id="tlP"></label></div>
     <div id="tlM"></div>
@@ -204,6 +220,15 @@
   <p class="mute">Decision aid only. The aircraft maintenance manual and approved data govern every limit, adjustment and return to service.</p>
 </main>
 <div id="tip"></div>
+<dialog class="photoDialog" id="photoReview" aria-label="Review MicroVib photos">
+  <div style="padding:16px"><h2>Review photos</h2>
+  <p>Only copy measurements from this flight. Check every digit, decimal point and blade position. Readings are provisional. If unclear, remove and retake.</p>
+  <p class="mute">Photos stay on this device. Zoom is available until the worksheet redraws. Photos are excluded from backups. Tail readings go to the Tail tab.</p></div>
+  <div id="photoList"></div>
+  <footer class="row"><span id="photoCount"></span><button id="photoCancel">Discard remaining</button><button id="photoApply" class="go" disabled>Copy reviewed to draft</button></footer>
+</dialog>
+<dialog class="photoDialog" id="photoZoom" aria-label="Magnified photo"><button style="position:sticky;top:0;background:var(--card)">Close zoom</button><div style="overflow:auto;max-height:80dvh"></div></dialog>
+<script src="photos.js"></script>
 <script src="mv2.js"></script>
 <script src="tb.js"></script>
 <script>
@@ -277,7 +302,7 @@
     const c = C(), d = A().draft, edit = editing();
     $('entT').textContent = edit >= 0 ? `Editing flight ${edit + 1}` : `Enter flight ${A().flights.length + 1}`; $('cancelF').textContent = edit >= 0 ? 'Cancel editing' : 'Clear';
     const get = (r, k, i) => { const v = d.data[r] && d.data[r][k] && d.data[r][k][i]; return v == null ? '' : k === 'track' ? tv(v) : v; };
-    $('ent').innerHTML = `<tr><th>Condition</th><th>Lateral IPS</th><th>Phase °</th><th>Vertical IPS</th><th>Phase °</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
+    $('ent').innerHTML = `<tr><th>Condition</th><th>Lateral IPS</th><th>Phase °</th><th>Vertical IPS</th><th>Phase °</th>${c.blades.map(b => `<th>${bn(b)} ${tu()}</th>`).join('')}</tr>` + c.regimes.map((r, ri) => `<tr><td><b>${esc(r.name)}</b> <button data-camera="${ri}" aria-label="Photograph ${esc(r.name)}">📷</button></td>` + [['lat', 0], ['lat', 1], ['vert', 0], ['vert', 1]].concat(c.blades.map((_, i) => ['track', i])).map(([k, i]) => `<td><input type="number" step="any" data-r="${ri}" data-k="${k}" data-i="${i}" aria-label="${esc(r.name)} ${KN[k]} ${k === 'track' ? esc(c.blades[i].name) : i ? 'phase' : 'IPS'}" value="${get(r.name, k, i)}"></td>`).join('') + '</tr>').join('');
     const prev = A().flights[(edit < 0 ? A().flights.length : edit) - 1];
     $('entryHint').textContent = prev ? 'Previous flight shown below each reading. Red IPS values exceed the configured limit.' : 'Red IPS values exceed the configured limit.';
     $('ent').querySelectorAll('input').forEach(x => {
@@ -524,6 +549,7 @@
   const tMoves = (m, was) => m.map((g, i) => (g && TL.stations[i].kind === 'hub' ? `<li><b style="min-width:0">${was[i] ? `Swap ${hubName(was[i])} for ${hubName(was[i] + g)}` : `Add ${hubName(g)}`}</b> at ${tName(TL.stations[i])}</li>` : g ? `<li><b style="min-width:0">${g > 0 ? 'Add' : 'Remove'} ${Math.abs(g)} g</b> ${g > 0 ? 'at' : 'from'} ${tName(TL.stations[i])}</li>` : '')).join('');
   const tPending = () => tail().draft.move.some(x => x);
   function renderTail() {
+    $('p-tail').querySelectorAll('.proof').forEach(button=>button.remove());
     const t = tail(), d = t.draft, on = tOn(), first = !t.runs.length, last = t.runs[t.runs.length - 1], USE = { rec: ['Recommended', { wheel: true, bolt: true, hub: true }], wheel: ['Wheel only', { wheel: true }] }; if (on.slice(12, 16).some(x => x)) USE.bolt = ['Blade bolts only', { bolt: true }]; if (on[16] || on[17]) USE.hub = ['Hub weights only', { hub: true }];
     $('tlT').textContent = `Tail rotor run ${t.runs.length + 1}`; $('tlL').value = d.level == null ? '' : d.level; $('tlP').value = d.phase == null ? '' : d.phase; $('tlB').checked = first || !!d.baseline; $('tlB').disabled = first;
     $('tlM').innerHTML = tPending() ? `<p><b>Moved since the last run</b></p><ul class="do" style="font-size:15px">${tMoves(d.move, on.map((x, i) => x - d.move[i]))}</ul><div class="row"><button id="tlX">Undo this move</button></div>` : first ? '' : '<p class="mute">No move entered since the last run. If you moved weight, enter it in the picture below and tap "I made this move" first.</p>';
@@ -696,6 +722,15 @@
   };
   function renderAll() { $('who').textContent = S.cur; $('tu').querySelectorAll('button').forEach(b => { const on = b.dataset.u === tu(); b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); }); document.querySelectorAll('.tu').forEach(e => { e.textContent = tu(); }); $('ac').innerHTML = Object.keys(S.ac).map(k => `<option${k === S.cur ? ' selected' : ''}>${esc(k)}</option>`).join(''); compute(); renderEntry(); renderRec(); renderAuto(); renderLog(); renderScore(); renderSetup(); tPlan = null; tAlt = 'auto'; renderTail(); tab(S.tab); if (!canStore) say('This browser is not keeping data between visits here. Use Save backup before closing.', true); }
   renderAll();
+  setupPhotos({
+    config:C, unit:tu, context:()=>A().draft,
+    targets(key) {
+      if (key === 'tail') return [$('tlL'),$('tlP')];
+      if (!key) return [];
+      const [row,kind] = key.split(':');
+      return [...$('ent').querySelectorAll(`input[data-r="${row}"][data-k="${kind}"]`)];
+    }
+  });
 })();
 </script>
 </body>
